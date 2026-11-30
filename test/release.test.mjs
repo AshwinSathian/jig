@@ -14,6 +14,15 @@ test('versions agree across package.json, plugin.json, marketplace.json and the 
   assert.match(readFileSync(join(ROOT, 'cli/jig.mjs'), 'utf8'), new RegExp(`const VERSION = '${v.replace(/\./g, '\\.')}'`));
 });
 
+test('package.json, plugin.json and marketplace.json share one description, and npm gets keywords', () => {
+  const d = json('package.json').description;
+  assert.equal(json('.claude-plugin/plugin.json').description, d);
+  assert.equal(json('.claude-plugin/marketplace.json').plugins[0].description, d);
+  // The install gate asks; it doesn't block. The description must not say it stops installs.
+  assert.doesNotMatch(d, /stop[^.]*install/i);
+  assert.ok((json('package.json').keywords ?? []).includes('claude-code'));
+});
+
 test('the CLI has no runtime dependencies', () => {
   const pkg = json('package.json');
   assert.deepEqual(Object.keys(pkg.dependencies ?? {}), []);
