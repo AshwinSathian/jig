@@ -41,11 +41,20 @@ const results = await pool(jobs, conc, async ({ task, arm, r }) => {
   const dir = scaffold(task);
   const out = await runClaude({ cwd: dir, prompt: task.prompt, armFlags: ARMS[arm], model, budgetUsd: budget, timeoutMs: 20 * 60_000, extra: [...(arm === 'planmode' ? [] : ['--permission-mode', 'acceptEdits']), '--allowedTools', ALLOWED.join(',')] });
   const final = out.result?.result ?? '';
+  // What the agent left, recorded before grading adds hidden files: the
+  // changed paths and the full diff (new files included, through a
+  // throwaway index so the real one is untouched), so a later grader fix
+  // can re-grade a saved run.
+  const changed = spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: dir, encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean);
+  const idx = { ...process.env, GIT_INDEX_FILE: join(dir, '.git', 'eval-index') };
+  spawnSync('git', ['read-tree', 'HEAD'], { cwd: dir, env: idx });
+  spawnSync('git', ['add', '-A'], { cwd: dir, env: idx });
+  const patch = spawnSync('git', ['diff', '--cached', 'HEAD'], { cwd: dir, env: idx, encoding: 'utf8', maxBuffer: 1 << 24 }).stdout.slice(0, 50_000);
   const grades = grade(task, dir, final);
   const usage = usageOf(out.result);
   const planFiles = existsSync(join(dir, 'docs/plans')) ? spawnSync('sh', ['-c', 'ls docs/plans'], { cwd: dir, encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean) : [];
   const lint = planFiles.length ? spawnSync('node', [join(JIG, 'cli/jig.mjs'), 'lint', 'docs/plans'], { cwd: dir, encoding: 'utf8' }) : null;
-  const row = { task: task.id, arm, run: r, pass: grades.every((g) => g.pass), grades, usage, skills: out.skills, planFiles, planLint: lint ? (lint.status === 0 ? 'ok' : lint.stdout.split('\n').filter((l) => / error /.test(l)).length + ' errors') : null, killed: out.killed, final: final.slice(-4000), changed: spawnSync('git', ['status', '--porcelain', '--untracked-files=all'], { cwd: dir, encoding: 'utf8' }).stdout.trim().split('\n').filter(Boolean), dir };
+  const row = { task: task.id, arm, run: r, pass: grades.every((g) => g.pass), grades, usage, skills: out.skills, planFiles, planLint: lint ? (lint.status === 0 ? 'ok' : lint.stdout.split('\n').filter((l) => / error /.test(l)).length + ' errors') : null, killed: out.killed, final: final.slice(-4000), changed, patch, dir };
   console.error(`${row.pass ? 'PASS' : 'FAIL'} ${task.id} [${arm}] $${usage?.costUsd?.toFixed(2) ?? '?'} ${grades.map((g) => `${g.pass ? '+' : '-'}${g.name}`).join(' | ')}`);
   return row;
 });

@@ -1,4 +1,4 @@
-no-ask heredoc-commit
+ask heredoc-commit
 no-ask npx-local
 ask npm-i-left-pad
 ask npx-under-allow-rule

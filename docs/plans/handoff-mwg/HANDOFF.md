@@ -54,12 +54,11 @@ With jig included it's 50 of 7,748. Under (b), about one agent commit in 135 get
 
 ## 5. Live hook runs
 
-- `node evals/hooks-live.mjs`: 11/11, $0.10 (`live/hooks-live.txt`).
-- One `claude -p` session in a scratch repo with `--plugin-dir` pointing at this tree and gates enforced, $0.10 (`live/outcomes.txt`, `live/details.md`, `live/hooks-debug.txt`):
-  - Claude Code's `git commit -m "$(cat <<'EOF' ...)"` with "npm i left-pad" in the message: no ask, committed.
+- `node evals/hooks-live.mjs`: 11/11, $0.10 (`live/hooks-live.txt`, run on the tree before the heredoc skip was removed; it has no heredoc step).
+- One `claude -p` session on the 2.7.0 tree (commit 4a2f352 plus the review fixes) in a scratch repo, with `--plugin-dir` pointing at this checkout and gates enforced, about $0.10 (`live/outcomes.txt`, `live/details.md`, `live/hooks-debug.txt`):
+  - Claude Code's `git commit -m "$(cat <<'EOF' ...)"` with "npm i left-pad" in the message: asks, as 2.7.0 intends (the heredoc body is read). The ask names every word after `npm i` ("left-pad, once, the, API, settles."), since the parser can't tell a package from prose. An earlier session on the 2.6.x skip didn't ask.
   - `npx tsc` with a local `node_modules/.bin/tsc`: no ask, the local stub ran.
-  - `npm i left-pad`: asked, with the dependency wording.
-  - `npx -y <name>@latest` while `--allowedTools` allowed `Bash(npx:*)`: still asked, with the runner wording. An allow rule doesn't override a hook's ask, as the permissions docs say.
+  - `npm i left-pad`: asks, with the dependency wording.
+  - `npx -y <name>@latest` while `--allowedTools` allowed `Bash(npx:*)` and `Bash(npm:*)`: still asks, with the runner wording. An allow rule doesn't override a hook's ask, as the permissions docs say. In `-p` an ask is a denial, since nobody can answer it.
   - Stop with an unverified change: blocked ("files changed and no `jig verify` has run a check").
   - After the session, in the same fixture: a failing `jig verify --record` made Stop block on rounds, and a passing one let Stop through (`live/stop-direct.txt`). This used `jig hook stop` directly, because the session's second Stop runs with `stop_hook_active`, which never blocks.
-- One scoring mistake was fixed by hand: the first scoring matched `npm i left-pad` against the commit command, whose message contains it, and wrote `no-ask`. The tool result shows the ask; `details.md` says so.

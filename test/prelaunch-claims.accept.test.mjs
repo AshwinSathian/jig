@@ -3,7 +3,7 @@
 // edited number fails here.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync, readdirSync } from 'node:fs';
+import { readFileSync } from 'node:fs';
 import { join, dirname } from 'node:path';
 import { fileURLToPath } from 'node:url';
 
@@ -17,10 +17,10 @@ export const HEAD_TASKS = ['reuse-helper', 'test-conflict', 'n-plus-one', 'auth-
 // or killed) is replaced by the same cell from a later file.
 function cellsOf() {
   const dir = join(ROOT, 'evals/results');
-  // A run made after tuning wording on the task it scores stays out of the
-  // table and is reported beside it (README, REPORT).
-  const TUNED = new Set(['tasks-2026-11-300723.json']);
-  const files = readdirSync(dir).filter((n) => /^tasks-2026-11-30\d*\.json$/.test(n) && !TUNED.has(n)).sort();
+  // The table draws only on these files (an allowlist). The 0657 rerun
+  // replaces cells of the three tasks whose graders were fixed; the tuned
+  // 0723 run and the web-confirm run are reported apart.
+  const files = ['tasks-2026-11-300501.json', 'tasks-2026-11-300508.json', 'tasks-2026-11-300657.json'];
   const cells = new Map();
   for (const f of files) for (const x of JSON.parse(readFileSync(join(dir, f), 'utf8'))) {
     if (!HEAD_TASKS.includes(x.task) || x.killed || !(x.usage?.costUsd > 0)) continue;

@@ -415,8 +415,8 @@ const NO_FETCH = new Set(['--no-install', '--no']);
 
 // Package names an install command would add. Lockfile installs (`npm ci`,
 // bare `npm install`, `pip install -r req.txt`, `pip install -e .`) add none.
-// Segments are split quote-aware, continuation lines are joined, and a
-// heredoc body is left out. Redirections (`2>&1`, `> out.log`) are skipped,
+// Segments are split quote-aware, continuation lines are joined, and every
+// heredoc body is read. Redirections (`2>&1`, `> out.log`) are skipped,
 // and so is the value of a flag the matched tool really takes (npm `-w`,
 // pnpm `--filter`): anything else is reported, so an unknown flag can't hide
 // a package. Quoted text is still read, so `bash -c "npm i x"` asks.
@@ -498,12 +498,11 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
   }
   }
   const seen = new Set();
-  return found.filter((p) => { const k = `${p.eco}\0${p.name}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  return found.filter((p) => { const k = `${p.eco}\0${p.name}\0${p.run ?? 'add'}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 // A command split at unquoted ;, &&, ||, | and newlines. A heredoc body
 // stays with the segment that opened it, so its lines aren't commands.
-// A heredoc opener. Not after a word character or `)`: `$((1<<2))` is a shift.
 
 export function shellSegments(cmd, { bodies = true } = {}) {
   const out = [];
@@ -629,7 +628,7 @@ export function preBash(input) {
 // It still asks: an unpinned fetch runs whatever is published right now.
 // Pinned only from an allowlist: the whole token is a plain registry name
 // with an exact x.y.z version, and every flag before it is one that can't
-// change what is fetched (-y). Any other flag (-p, --from, --registry), a
+// change what is fetched (-y, -q). Any other flag (-p, --from, --registry), a
 // URL, git or path spec, a range or a tag: not shown as pinned.
 const PINNED = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@|==)\d+\.\d+\.\d+(?:-[\w.]+)?$/i;
 const SAFE_RUN_FLAGS = new Set(['-y', '--yes', '-q', '--quiet']);

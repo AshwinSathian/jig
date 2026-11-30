@@ -105,7 +105,7 @@
       "id": "C8",
       "slice": "S5",
       "kind": "e2e",
-      "cmd": "test -s docs/plans/handoff-mwg/HANDOFF.md && grep -q 'no-ask heredoc-commit' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'no-ask npx-local' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'ask npm-i-left-pad' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'block stop-failing-check' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'clear stop-after-verify' docs/plans/handoff-mwg/live/outcomes.txt && grep -qE '^(ask|no-ask) npx-under-allow-rule' docs/plans/handoff-mwg/live/outcomes.txt && ! git grep --untracked -iqE 'chatter[ -]?meter|way[ -]?farer' -- docs/plans/handoff-mwg",
+      "cmd": "test -s docs/plans/handoff-mwg/HANDOFF.md && grep -qx 'ask heredoc-commit' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'no-ask npx-local' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'ask npm-i-left-pad' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'block stop-failing-check' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'clear stop-after-verify' docs/plans/handoff-mwg/live/outcomes.txt && grep -qE '^(ask|no-ask) npx-under-allow-rule' docs/plans/handoff-mwg/live/outcomes.txt && ! git grep --untracked -iqE 'chatter[ -]?meter|way[ -]?farer' -- docs/plans/handoff-mwg",
       "expect": {
         "exit": 0
       },

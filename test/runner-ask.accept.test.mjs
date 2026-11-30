@@ -90,6 +90,14 @@ test('an install and a runner in one command get both sentences', () => {
   assert.match(r, /fetches and runs a@latest/);
 });
 
+test('a runner and an install of the same name keep both sentences', () => {
+  for (const [cmd, name] of [['npx tailwindcss init && npm i -D tailwindcss', 'tailwindcss'], ['npm i foo && npx foo', 'foo']]) {
+    const r = reason(run(cmd).out);
+    assert.match(r, new RegExp(`this adds ${name} \\(npm\\)`), cmd);
+    assert.match(r, new RegExp(`fetches and runs ${name}`), cmd);
+  }
+});
+
 test('observe mode still logs a runner ask and prints nothing', () => {
   const { dir, out } = run('npx -y modern-web-guidance@latest search dialog', { JIG_GATES: 'observe' });
   assert.equal(out, null);

@@ -97,3 +97,8 @@ Checks: C7
 - 2026-11-30: Gate step gains one sentence (a request isn't approval; a small repo doesn't shrink the door). jig-only schema-change rerun: 3/3 ($0.22). It was tuned on that task, so the claims test keeps the file out of the table and README and REPORT report it apart.
 - 2026-11-30 12:55: jig verify S7: C7 pass
 - 2026-11-30: Versions bumped to 2.7.0 in the four places, with a CHANGELOG section. The PR is next.
+- 2026-11-30: Diff review (jig-reviewer, 9d645e3..c03a612): fix first, 6 findings, all taken. When a runner and an install named the same package, the dedupe dropped the install and the ask said "without adding it" (the key now includes the kind; C1 case). The live evidence called "2.7.0" ran the 2.6.x skip, so the session was rerun on 2.7.0, where the heredoc commit asks, and C8 now expects that. One schema-change miss never mentioned a one-way door; README and REPORT now say so. `changed` was recorded after grading; run.mjs now records changed paths and a full diff before grading. Stale comments; CHANGELOG said only `-y`. The claims table drew files by denylist; it is now an allowlist of three files.
+- 2026-11-30 13:03: jig verify S5: C8 pass. checks changed since the last record: C8 (cmd)
+- 2026-11-30 13:03: jig verify S7: C7 pass
+- 2026-11-30 13:03: jig verify S1: C1 pass
+- 2026-11-30 13:04: jig verify S3: C3 pass; C4 pass
