@@ -82,7 +82,12 @@ export function changedChecks(root, plan, checksRel, now, fromText = null) {
   const prev = evidence(root).filter((r) => r.plan === plan && r.checks && r.logged).pop();
   if (prev) return { changed: loosened(prev.checks, now), changedSince: 'the last record' };
   const head = showHead(root, checksRel);
-  if (head === null) return { changed: [], changedSince: null };
+  if (head === null) {
+    // No committed checks.json: a brief plan's committed Checks commands are
+    // what a new checks.json must not loosen.
+    const was = fromText ? null : showHead(root, plan);
+    return was ? { changed: loosened(snapshot(briefChecks(parsePlan(was))), now), changedSince: 'HEAD' } : { changed: [], changedSince: null };
+  }
   if (fromText) return { changed: loosened(snapshot(fromText(head)), now), changedSince: 'HEAD' };
   let data;
   try { data = JSON.parse(head); } catch (e) { return { changed: [], changedSince: null, unreadable: `HEAD ${checksRel} is not valid JSON (${e.message}), so changed checks can't be named` }; }
