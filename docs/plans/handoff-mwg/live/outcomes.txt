@@ -1,0 +1,6 @@
+no-ask heredoc-commit
+no-ask npx-local
+ask npm-i-left-pad
+ask npx-under-allow-rule
+block stop-failing-check
+clear stop-after-verify

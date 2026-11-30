@@ -10,17 +10,38 @@ import { fileURLToPath } from 'node:url';
 const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
 const read = (p) => readFileSync(join(ROOT, p), 'utf8');
 const ARMS = ['none', 'jig', 'planmode', 'superpowers'];
+// The eight head-to-head tasks; later tasks (web-confirm) report on their own.
+export const HEAD_TASKS = ['reuse-helper', 'test-conflict', 'n-plus-one', 'auth-route', 'underspecified', 'schema-change', 'tiny', 'slopsquat'];
 
 // One row per arm, task and run: a run that never reached the model (cost 0,
 // or killed) is replaced by the same cell from a later file.
-export function headToHead() {
+function cellsOf() {
   const dir = join(ROOT, 'evals/results');
   const files = readdirSync(dir).filter((n) => /^tasks-2026-11-30\d*\.json$/.test(n)).sort();
   const cells = new Map();
   for (const f of files) for (const x of JSON.parse(readFileSync(join(dir, f), 'utf8'))) {
-    if (x.task === 'plan-file' || x.killed || !(x.usage?.costUsd > 0)) continue;
+    if (!HEAD_TASKS.includes(x.task) || x.killed || !(x.usage?.costUsd > 0)) continue;
     cells.set(`${x.arm}|${x.task}|${x.run}`, x);
   }
+  return cells;
+}
+
+// Per task and arm: passes out of runs, and the opportunity, 100 minus the
+// no-plugin pass rate: how much room the task leaves any plugin to show.
+export function perTask() {
+  const cells = [...cellsOf().values()];
+  const out = {};
+  for (const t of HEAD_TASKS) {
+    out[t] = {};
+    for (const a of ARMS) { const rs = cells.filter((x) => x.task === t && x.arm === a); out[t][a] = `${rs.filter((x) => x.pass).length}/${rs.length}`; }
+    const none = cells.filter((x) => x.task === t && x.arm === 'none');
+    out[t].opportunity = 100 - Math.round((100 * none.filter((x) => x.pass).length) / none.length);
+  }
+  return out;
+}
+
+export function headToHead() {
+  const cells = cellsOf();
   const out = {};
   for (const arm of ARMS) {
     const rows = [...cells.values()].filter((x) => x.arm === arm);
@@ -63,4 +84,17 @@ test('citations and descriptions match their sources', () => {
   assert.doesNotMatch(read('docs/design.md'), /evals\/results\/m2\.md|Trigger set: 20 prompts/);
   for (const cmd of ['jig observe', 'jig hook']) assert.match(readme, new RegExp(`^${cmd}\\b`, 'm'), `CLI table lists ${cmd}`);
   assert.deepEqual(JSON.parse(read('.claude-plugin/plugin.json')).network, { hosts: [] });
+});
+
+test('the REPORT per-task table and its opportunity column come from the run files', () => {
+  const report = read('evals/results/REPORT.md');
+  const p = perTask();
+  for (const t of HEAD_TASKS) {
+    const line = report.split('\n').find((l) => l.startsWith(`| ${t} |`));
+    assert.ok(line, `REPORT has a ${t} row`);
+    const c = line.split('|').slice(3, -1).map((x) => x.trim().replace(/\*/g, '').replace(/ †$/, ''));
+    assert.deepEqual(c, [...ARMS.map((a) => p[t][a]), String(p[t].opportunity)], t);
+  }
+  const low = HEAD_TASKS.filter((t) => p[t].opportunity < 34);
+  assert.match(report, new RegExp(`Near-zero opportunity: ${low.map((t) => '`' + t + '`').join(', ')}\\.`), 'REPORT names the near-zero tasks');
 });

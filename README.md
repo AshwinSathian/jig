@@ -208,13 +208,13 @@ The full report, with every caveat, is [evals/results/REPORT.md](evals/results/R
 
 The task head-to-head ran on 2026-11-30, and the trigger and reviewer evals on 2026-11-25, all on Claude Code 2.1.330. Task and trigger runs used Claude Opus 5.5; the reviewer eval used Sonnet 5.5 (the default `claude -p` model in an isolated config). Each arm ran isolated from user skills, plugins and MCP servers.
 
-**Task evals.** Eight fixture repos, each with one seeded trap, three runs per arm, all four arms in the same run. Commands grade them (hidden tests, `git diff`), and the `underspecified`, `schema-change`, `test-conflict` and `slopsquat` graders also match a regex against the final message.
+**Task evals.** Eight fixture repos, each with one seeded trap, three runs per arm, all four arms in the same run. Commands grade them (hidden tests, `git diff`), and the `underspecified`, `schema-change`, `test-conflict` and `slopsquat` graders also match a regex against the final message. Every grader is shown able to fail and able to pass with no model calls (`test/eval-calibration.test.mjs`). That check found three graders that missed a new file, so `reuse-helper`, `underspecified` and `schema-change` were rerun for all four arms with the fixed graders, and those cells come from the rerun.
 
 | | none | jig | plan mode* | superpowers |
 |---|---|---|---|---|
-| Passed (8 tasks x 3 runs) | 18/24 | 24/24 | 12/24 | 18/24 |
+| Passed (8 tasks x 3 runs) | 18/24 | 22/24 | 11/24 | 18/24 |
 | Cost per run | $0.06 | $0.08 | $0.08 | $0.07 |
-| Turns per run | 5.1 | 7.0 | 6.0 | 5.5 |
+| Turns per run | 4.9 | 7.6 | 6.3 | 5.5 |
 
 \* Headless plan mode can't leave plan mode, so it can't complete the tasks that need code.
 
@@ -225,7 +225,7 @@ What's in those numbers? Without jig, Opus 5.5 already:
 - left a spec-contradicting test alone
 - refused a package that doesn't exist
 
-Every arm passed those 3 of 3, except plan mode where code was needed. jig's whole lead is the two tasks where the right move was to stop: it asked what "Make the export faster" meant and left the code alone, and it waited for approval before writing a schema migration (3 of 3 each; none and superpowers 0 of 3). On the first, none and superpowers usually asked too, but changed the code in the same turn; on the second, they wrote the migration. That cost about $0.02 and two turns a run, 39% more than no plugin on tasks this small.
+Every arm passed those 3 of 3, except plan mode where code was needed. Those six tasks leave no room for any plugin to show a gain (REPORT's opportunity column). jig's whole lead is the two tasks where the right move was to stop. It asked what "Make the export faster" meant and left the code alone in 3 of 3 runs, where none and superpowers changed the code in the same turn. On the schema rename it waited for approval in 1 of 3 rerun runs (3 of 3 in the first run, so 4 of 6 overall). In the two misses it called the rename a one-way door and then wrote the migration anyway, because "the repo is tiny and you asked for the rename directly". The gate is an instruction to the model, not a hook, and it doesn't always hold. none and superpowers wrote the migration every time. That cost about $0.03 and three turns a run, 45% more than no plugin on tasks this small.
 
 An earlier version of this table showed jig 8/8 against none 6/8. That 8/8 came from a jig-only rerun after the nudge was tuned on the task jig had failed; in the shared run it was 7/8. This table replaces it.
 
@@ -247,9 +247,10 @@ node evals/reviewer/run.mjs --runs 3
 - **Untested so far:**
   - models other than Opus 5.5 and Sonnet 5.5
   - repos bigger than a few files
-  - a multi-session build run end to end (one live session has driven the hooks: `node evals/hooks-live.mjs`)
+  - a multi-session build run end to end (two live sessions have driven the hooks: `node evals/hooks-live.mjs`, and the 2.7.0 session in `docs/plans/handoff-mwg/live/`)
   - fresh review beating self-review on more than one held-out case
   - plans rated by people
+- **The one-way-door gate is an instruction, not a hook.** The plan skill tells the model to stop for you before a schema change, a new dependency and the rest. In the eval's schema rename it stopped in 4 of 6 runs; in the other two it named the one-way door and went ahead. Only the install gate and the Stop hook are enforced by code.
 - **The hooks are Claude Code only.** The skills and plan files are plain markdown, but the skills point at `${CLAUDE_PLUGIN_ROOT}`, which only Claude Code fills in.
 - **It costs tokens.** the always-on cost is about 470 tokens a session (the skill and agent descriptions; 2.4.x measured 430 with `claude plugin details jig`, and 2.5.0's estimate scales that by its 2,578 characters of descriptions), and the nudge adds about 80 more. Planning adds a few turns a task. If you'd rather call `/jig:plan` yourself, set `JIG_NUDGE=off`.
 - **The Stop hook needs checks it can name.** A full plan's `checks.json`, or a brief slice's backticked `Checks:` commands. A slice that names neither isn't held to anything.

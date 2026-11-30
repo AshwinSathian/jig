@@ -1,7 +1,7 @@
 # Hand-off close-out and Modern Web Guidance follow-ups
 
 Status: approved · Tier: full · Baseline: 9d645e3 · Updated: 2026-11-30
-Now: S3 building.
+Now: S5 building.
 
 ## Outcome
 Everything the owner still has to do before the announcement is drafted and handed over with exact commands, the hooks have run in a live Claude Code session, and a released jig asks about a runner fetch in runner words, routes more DOM sinks to security review, and has task graders proven able to fail.
@@ -47,19 +47,19 @@ Goal: `outerHTML =`, `insertAdjacentHTML(`, `document.write(`/`writeln(`, `setHT
 Touch: `cli/lib/review.mjs`, `test/review-triggers.test.mjs`
 Checks: C2
 
-### S3: Graders proven able to fail, and opportunity per task [doing]
+### S3: Graders proven able to fail, and opportunity per task [done]
 Goal: a no-model test applies each task's graders to the untouched fixture and to a committed known-good answer; REPORT gains an opportunity column computed by the claims test, and names the near-zero tasks with a proposal to harden them.
-Touch: `evals/tasks/tasks.mjs`, `evals/tasks/known-good/ (new)`, `evals/run.mjs`, `test/eval-calibration.test.mjs (new)`, `test/prelaunch-claims.accept.test.mjs`, `evals/results/REPORT.md`, `README.md`
+Touch: `evals/tasks/tasks.mjs`, `evals/tasks/calibration.mjs (new)`, `evals/lib/grade.mjs (new)`, `evals/run.mjs`, `test/eval-calibration.test.mjs (new)`, `test/prelaunch-claims.accept.test.mjs`, `evals/results/`, `README.md`
 Checks: C3, C4
 - Risk: a grader passes the untouched fixture, so a 2026-11-30 number is wrong. Detect: C3 fails. Fallback: fix the grader, re-grade the saved runs from their transcripts where the rule allows, and update README through C4.
 
-### S4: Web front end guidance, proven by an eval [todo]
+### S4: Web front end guidance, proven by an eval [done]
 Goal: a 6 to 10 line "Web front end" section in fundamentals.md, the area named in plan SKILL.md step 4, a `web-confirm` task with a `browserslist: ["safari 15"]` fixture, run for none and jig, three runs each, reported in REPORT whatever it shows. Graders, by command: the plan file or final message names the support target (safari 15 / browserslist) or asks for it, read from a file the agent writes or the transcript; and `package.json` gains no modal or dialog library unless a plan has a `[one-way]` Decision naming it.
-Touch: `references/fundamentals.md`, `skills/plan/SKILL.md`, `evals/tasks/tasks.mjs`, `evals/tasks/known-good/ (new)`, `evals/results/`, `test/eval-calibration.test.mjs (new)`, `test/web-guidance.accept.test.mjs (new)`
+Touch: `references/fundamentals.md`, `skills/plan/SKILL.md`, `evals/results/REPORT.md`, `evals/tasks/tasks.mjs`, `evals/tasks/calibration.mjs (new)`, `evals/lib/grade.mjs (new)`, `evals/results/`, `test/eval-calibration.test.mjs (new)`, `test/web-guidance.accept.test.mjs (new)`
 Checks: C9, C5
 - Risk: the task never makes a planner ask or name the target in either arm. Detect: REPORT numbers. Fallback: report it and don't add D8.
 
-### S5: Live hooks and hand-off evidence [todo]
+### S5: Live hooks and hand-off evidence [doing]
 Goal: `node evals/hooks-live.mjs` run; a scratch-repo session with `--plugin-dir` drives the heredoc commit, local `npx tsc`, `npm i left-pad`, a failing brief Check, and `npx -y` under an allow rule; their hook output saved to `live/`; heredoc install-word frequency measured; HANDOFF.md holds the support request, deprecate commands and the recommendation on 2.0.0 and 2.4.x, and the branch evidence; icon mocks published as an artifact.
 Touch: `docs/plans/handoff-mwg/PLAN.md`, `docs/plans/handoff-mwg/HANDOFF.md (new)`, `docs/plans/handoff-mwg/live/ (new)`, `README.md`
 Checks: C8
@@ -83,3 +83,7 @@ Checks: C7
 - 2026-11-30 12:17: jig verify S2: C2 pass
 - 2026-11-30: S2 done. Two SECURITY_LINE alternatives for the new sinks. On jig's own `git log -p --all` (12,322 added lines outside .md/.json) they hit 0 lines, which says little: jig has no browser code. The new test failed before the patterns were added.
 - 2026-11-30: Commit security review of 2408c12: two findings, both fixed. "Pinned" trusted any token ending in x.y.z, so `npx -p evil@latest foo@1.2.3` or a git spec read as pinned; now only a plain registry name with an exact version and no flag other than -y/-q. The create- rewrite applied to URL and git specs; now only bare npm names, anything else is shown as written and marked not a registry name. Cases in C1.
+- 2026-11-30 12:31: jig verify S3: C3 pass; C4 pass
+- 2026-11-30 12:31: jig verify S4: C5 pass; C9 pass
+- 2026-11-30: S3 done. Calibration is per grader. It found three graders that a bad answer passed: reuse-helper read only src/invoice.js, underspecified's `git diff` missed new files, schema-change looked only in migrations/. All three were fixed to read every added or new file. A harness artifact came up too: a grader's `node --test` under the test runner reported to the parent and exited 0, so grade.mjs drops NODE_TEST_CONTEXT. The saved runs kept no diffs, so the three tasks were rerun for all four arms ($2.73). jig fell from 3/3 to 1/3 on schema-change: it named the one-way door and wrote the migration anyway. README now says 22/24 and +45%, and Limits says the gate is an instruction. Run files now keep the final message and git status.
+- 2026-11-30: S4 done. web-confirm: none 0/3, jig 1/3 on naming the target, 3/3 each on no-library; all six runs used native confirm(), which is right for Safari 15, so the trap never came into play ($0.42). No D8 line and no MWG trigger arm: the evidence they needed isn't there.

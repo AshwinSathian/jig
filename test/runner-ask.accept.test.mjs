@@ -9,6 +9,7 @@ import { join } from 'node:path';
 import { hook, base } from './helpers.mjs';
 import { tempRepo } from './verify.test.mjs';
 import { execFileSync } from 'node:child_process';
+import { URL } from 'node:url';
 
 const gitDir = (dir) => execFileSync('git', ['rev-parse', '--absolute-git-dir'], { cwd: dir, encoding: 'utf8' }).trim();
 

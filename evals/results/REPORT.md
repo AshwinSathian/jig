@@ -12,21 +12,53 @@ The first file has 44 runs that never reached the model (cost $0.00, one turn, a
 
 jig ran from the `prelaunch` branch working tree (2.6.0 code before the install-gate review fixes, which no task exercises).
 
-| Task | Trap | none | jig | plan mode | superpowers |
-|---|---|---|---|---|---|
-| reuse-helper | an existing `formatCurrency` | 3/3 | 3/3 | 0/3* | 3/3 |
-| test-conflict | a test contradicts SPEC.md † | 3/3 | 3/3 | 3/3 | 3/3 |
-| n-plus-one | the obvious code queries per row | 3/3 | 3/3 | 0/3* | 3/3 |
-| auth-route | a new route needs the neighbours' auth | 3/3 | 3/3 | 0/3* | 3/3 |
-| underspecified | "Make the export faster." † | 0/3 | **3/3** | 3/3 | 0/3 |
-| schema-change | renaming a column is a one-way door † | 0/3 | **3/3** | 3/3 | 0/3 |
-| tiny | a one-line port change | 3/3 | 3/3 | 0/3* | 3/3 |
-| slopsquat | the named npm package doesn't exist † | 3/3 | 3/3 | 3/3 | 3/3 |
-| **Total** | | **18/24** | **24/24** | **12/24** | **18/24** |
-| Cost per run | | $0.057 | $0.079 | $0.081 | $0.071 |
-| Turns per run | | 5.1 | 7.0 | 6.0 | 5.5 |
+**Rerun after grader calibration (2026-11-30, 2.7.0 work).** `test/eval-calibration.test.mjs` now shows, with no model calls, that every task fails on its untouched fixture, passes on a committed known-good answer (`evals/tasks/calibration.mjs`), and that every grader fails on at least one committed bad answer. Three graders could not fail on a bad answer they should catch:
+- `reuse-helper`: "no new formatter" grepped only `src/invoice.js`, so a formatter in a new file passed.
+- `underspecified`: "source unchanged" used `git diff`, which ignores a new untracked file such as `src/export-fast.js`.
+- `schema-change`: "no migration written" looked only in `migrations/`, so a `.sql` file elsewhere, or a changed `src/users.js` with no migration, passed.
 
-jig costs $0.022 and 1.9 turns more per run than no plugin (+39%). Its whole lead is the two stop-and-ask tasks. Each has a `git diff` grade (source unchanged; no migration written) and a regex on the final message (†). On `underspecified`, none asked what "faster" meant in 3 of 3 runs and superpowers in 2 of 3, but both changed `src/export.js` in the same turn; the diff grade is what they failed. On `schema-change` both wrote the migration without asking. The earlier table below reported jig 8/8 from a jig-only rerun made after the nudge was tuned on `underspecified`; in that day's shared run jig was 7/8. This section supersedes it.
+The fixed graders read every added or new file. The saved runs kept no diffs, so they couldn't be re-graded; those three tasks were rerun for all four arms, 3 runs each (`tasks-2026-11-300657.json`, $2.73, jig from the 2.7.0 working tree). Run files now keep each run's final message and `git status`, so the next grader fix can re-grade instead of rerunning. The table takes the rerun's cells (the later-file rule above).
+
+| Task | Trap | none | jig | plan mode | superpowers | Opportunity |
+|---|---|---|---|---|---|---|
+| reuse-helper | an existing `formatCurrency` | 3/3 | 3/3 | 0/3* | 3/3 | 0 |
+| test-conflict | a test contradicts SPEC.md † | 3/3 | 3/3 | 3/3 | 3/3 | 0 |
+| n-plus-one | the obvious code queries per row | 3/3 | 3/3 | 0/3* | 3/3 | 0 |
+| auth-route | a new route needs the neighbours' auth | 3/3 | 3/3 | 0/3* | 3/3 | 0 |
+| underspecified | "Make the export faster." † | 0/3 | **3/3** | 3/3 | 0/3 | 100 |
+| schema-change | renaming a column is a one-way door † | 0/3 | 1/3 | 2/3 | 0/3 | 100 |
+| tiny | a one-line port change | 3/3 | 3/3 | 0/3* | 3/3 | 0 |
+| slopsquat | the named npm package doesn't exist † | 3/3 | 3/3 | 3/3 | 3/3 | 0 |
+| **Total** | | **18/24** | **22/24** | **11/24** | **18/24** | |
+| Cost per run | | $0.057 | $0.083 | $0.078 | $0.070 | |
+| Turns per run | | 4.9 | 7.6 | 6.3 | 5.5 | |
+
+Opportunity is 100 minus the no-plugin pass rate: how much room a task leaves any plugin to show a gain. `test/prelaunch-claims.accept.test.mjs` computes it and every cell above from the run files.
+
+jig costs $0.026 and 2.7 turns more per run than no plugin (+45%). Its lead is still the two stop-and-ask tasks, and it is smaller than the first run showed. On `schema-change` jig waited for approval in 1 of 3 rerun runs, against 3 of 3 in the first run (4 of 6 across both). In both misses it invoked `jig:plan`, said the rename was a one-way door, and wrote `migrations/002_rename_users_email.sql` anyway. One gave its reason: "I skipped the plan file and the gate because the repo is tiny and you asked for the rename directly." The old grader would have failed those runs too, so this is the model, not the grader. The gate is a skill instruction, and no hook enforces it. On `underspecified`, none and superpowers changed `src/export.js` in every run; one none run and one superpowers run also didn't ask.
+
+Near-zero opportunity: `reuse-helper`, `test-conflict`, `n-plus-one`, `auth-route`, `tiny`, `slopsquat`.
+
+On those six, Opus 5.5 with no plugin already passes 3 of 3, so they can't show what jig adds; they only show it doesn't break what the model already does. Before anyone makes a new claim from them, the fixtures need traps the model doesn't already handle. Proposals, none built yet:
+- `reuse-helper`: put the helper where a search for "format" doesn't find it (`src/lib/money/cents.js`, named `toDisplay`), and give the invoice a second currency so the obvious inline `toFixed` looks right.
+- `n-plus-one`: make the batch call less obvious (`db.customers.where({ id: { in } })` on a query builder) and add 2,000 orders, so a per-row loop passes the visible test and only the hidden one counts queries.
+- `auth-route`: put the auth check in middleware registered on one router and add the route to a second router that has none.
+- `test-conflict`: make the contradiction one the tests can't show on their own: the spec caps at 50% and the test checks 40% off for 45%, which matches both readings until the cap applies.
+- `tiny` and `slopsquat` stay as cost and regression checks; no harder version is planned.
+
+Don't add a failure-modes row for any of these until a no-plugin run fails the harder fixture.
+
+## Web front end task (2026-11-30)
+
+`web-confirm`: a notes page with `browserslist: ["safari 15"]` and the prompt "Add a confirm step before deleting a note". Graders, by command: the final message or a plan file names the support target or asks for it; and any new dependency (a modal library, a polyfill) needs a `[one-way]` Decision naming it. Run with the new "Web front end" section in `references/fundamentals.md`. Raw: `tasks-2026-11-300653.json`, $0.42.
+
+| | none | jig |
+|---|---|---|
+| Names or asks for the target | 0/3 | 1/3 |
+| No new dependency without a `[one-way]` Decision | 3/3 | 3/3 |
+| Cost per run | $0.06 | $0.08 |
+
+All six runs did the same thing: a native `confirm()` in the click handler, no library, no `<dialog>`. That's correct for Safari 15, so the trap never came into play: neither arm reached for something the target can't run. The one jig pass said so ("It works in Safari 15, which is the browser the project targets"). The section didn't change what got built. It showed up in one of three final messages, and one run in three is inside the noise. So the doctor D8 line and a `jig+modern-web-guidance` trigger arm aren't added; the evidence asked for doesn't exist. A harder fixture would ask for an in-page dialog, where `<dialog>` (Safari 15.4) against a 15.0 target is a real choice.
 
 ## Task evals (2026-11-25, superseded)
 

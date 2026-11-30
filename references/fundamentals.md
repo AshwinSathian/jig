@@ -44,6 +44,13 @@ Read only the sections for areas the slice touches. Each question either has an 
 - Is this a rewrite or a migration that must keep behaviour? Use a `differential` check: run old and new on the same inputs and compare. Normalise the noise first (timestamps, ids, ordering, whitespace), and keep a checked-in list of approved differences, so a new difference fails and an approved one doesn't.
 - Is a test flaky? Find the cause (shared state, time, ordering, a race). Don't retry, sleep or skip it. If you can't find the cause, delete the test and log why.
 
+## Web front end
+- Which browsers must it run in? The repo answers first: `browserslist` in package.json, `.browserslistrc`, a `Browser Support:` line in CLAUDE.md or AGENTS.md (modern-web-guidance's convention), or the bundler's `build.target`. With none, assume Baseline Widely available (supported in every core browser for 30 months, web.dev/baseline) and log it under Assumptions.
+- A polyfill or a UI component library is a new runtime dependency, so it's a one-way door. Prefer the native element with a feature-detected fallback, written as a Risk with Detect and Fallback.
+- One `e2e` check drives the behaviour a user sees in a real browser: focus returns to the trigger, Esc closes, the page behind doesn't scroll. When the feature is newer than the target, run it in a second engine too (Playwright's webkit or firefox).
+- A `perf` check carries a threshold on a lab number: LCP under 2.5 s or INP under 200 ms are the "good" bounds (web.dev/articles/vitals).
+- If modern-web-guidance is installed, it supplies the API patterns; the plan names the support target and the checks, and doesn't restate them.
+
 ## Software design
 - Does the change deepen an existing module or add a shallow one: a wrapper that passes calls through, or an interface with one implementation?
 - Agents optimize locally. Does the change respect the boundaries and invariants the repo already has? Look for ADRs and module owners.

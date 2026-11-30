@@ -71,7 +71,7 @@ What matters most, and why:
 - **Risks** say how you'd notice each one and what you'd do instead. Don't score them.
 - **No time estimates.** They are unreliable, and they turn into deadlines. Scope (slices, files, checks) is the measure.
 
-Read `references/fundamentals.md` for the areas the change touches (concurrency, databases, networking, distributed systems, performance, design). Read `references/security.md` when it touches auth, input, secrets, dependencies, MCP or production. Read `references/safe-change.md` when it changes something people already use. Read `references/mechanisms.md` when a requirement must keep holding after the work is done; it may belong in a hook, test or lint rule rather than in prose.
+Read `references/fundamentals.md` for the areas the change touches (concurrency, databases, networking, distributed systems, performance, web front end, design). Read `references/security.md` when it touches auth, input, secrets, dependencies, MCP or production. Read `references/safe-change.md` when it changes something people already use. Read `references/mechanisms.md` when a requirement must keep holding after the work is done; it may belong in a hook, test or lint rule rather than in prose.
 
 When a slice changes UI and the loupe skill is available, add a loupe review of the affected screens to that slice's done-when. When the humanizing-writing skill is available, follow it for the human layer and for PR descriptions.
 

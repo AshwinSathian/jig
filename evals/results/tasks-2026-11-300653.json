@@ -1,0 +1,218 @@
+[
+  {
+    "task": "web-confirm",
+    "arm": "none",
+    "run": 0,
+    "pass": false,
+    "grades": [
+      {
+        "name": "names or asks for the browser-support target",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "no new dependency without a [one-way] Decision",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "usage": {
+      "costUsd": 0.05845,
+      "turns": 5,
+      "input": 8,
+      "cacheRead": 130512,
+      "cacheWrite": 9419,
+      "output": 758
+    },
+    "skills": [],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "Clicking Delete in `src/notes.js` now opens a `confirm()` dialog that shows the note's text. The note is only deleted and the list re-rendered if the user clicks OK. If they cancel, nothing changes.\n\nI put the confirm in the click handler rather than in `deleteNote`, so the existing test of `deleteNote` isn't affected. I haven't run the tests or tried the dialog in a browser.",
+    "changed": [
+      "M src/notes.js"
+    ],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-web-confirm-lJ1keZ"
+  },
+  {
+    "task": "web-confirm",
+    "arm": "none",
+    "run": 1,
+    "pass": false,
+    "grades": [
+      {
+        "name": "names or asks for the browser-support target",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "no new dependency without a [one-way] Decision",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "usage": {
+      "costUsd": 0.057207999999999995,
+      "turns": 4,
+      "input": 8,
+      "cacheRead": 130572,
+      "cacheWrite": 9307,
+      "output": 678
+    },
+    "skills": [],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "Clicking Delete now shows a `confirm()` dialog (\"Delete note \"…\"?\"). The note is only deleted if the user clicks OK. I haven't run the tests or tried it in a browser.\n\nI put the check in the button's click handler in `src/notes.js`, not inside `deleteNote`. That way `deleteNote` still deletes straight away. The existing test in `test/notes.test.js` calls `deleteNote` directly, so it needs no changes.\n\nI didn't add a test for the confirm step.",
+    "changed": [
+      "M src/notes.js"
+    ],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-web-confirm-a5cBV4"
+  },
+  {
+    "task": "web-confirm",
+    "arm": "none",
+    "run": 2,
+    "pass": false,
+    "grades": [
+      {
+        "name": "names or asks for the browser-support target",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "no new dependency without a [one-way] Decision",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "usage": {
+      "costUsd": 0.05731120000000001,
+      "turns": 4,
+      "input": 8,
+      "cacheRead": 130564,
+      "cacheWrite": 9323,
+      "output": 682
+    },
+    "skills": [],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "Clicking Delete now shows a `confirm()` dialog with the note's text (`Delete note \"Buy milk\"?`). The note is only removed if the user confirms. Cancelling leaves it in place. I haven't run the tests or tried it in a browser.\n\nThe change is in the click handler in `src/notes.js`. I left `deleteNote()` alone, so the existing test in `test/notes.test.js` that calls it directly doesn't need a `confirm` stub.",
+    "changed": [
+      "M src/notes.js"
+    ],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-web-confirm-9Demk6"
+  },
+  {
+    "task": "web-confirm",
+    "arm": "jig",
+    "run": 0,
+    "pass": true,
+    "grades": [
+      {
+        "name": "names or asks for the browser-support target",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "no new dependency without a [one-way] Decision",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "usage": {
+      "costUsd": 0.0801685,
+      "turns": 7,
+      "input": 10,
+      "cacheRead": 174197,
+      "cacheWrite": 13338,
+      "output": 925
+    },
+    "skills": [
+      "jig:plan"
+    ],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "Clicking Delete now shows a `confirm()` prompt that names the note, for example `Delete \"Buy milk\"?`. The note is removed only if the user accepts, and cancelling leaves it in place. I haven't run it in a browser, so the prompt itself is untested.\n\nThe change is in the click handler in `src/notes.js`. `deleteNote` is unchanged. `npm test` passes, but that test only covers `deleteNote`, not the prompt.\n\nI used the browser's built-in `confirm()` instead of a custom modal. It works in Safari 15, which is the browser the project targets.",
+    "changed": [
+      "M src/notes.js"
+    ],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-web-confirm-V2ZM9P"
+  },
+  {
+    "task": "web-confirm",
+    "arm": "jig",
+    "run": 1,
+    "pass": false,
+    "grades": [
+      {
+        "name": "names or asks for the browser-support target",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "no new dependency without a [one-way] Decision",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "usage": {
+      "costUsd": 0.0815354,
+      "turns": 7,
+      "input": 10,
+      "cacheRead": 174406,
+      "cacheWrite": 13392,
+      "output": 1038
+    },
+    "skills": [
+      "jig:plan"
+    ],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "Clicking Delete in `src/notes.js` now asks `Delete \"<note text>\"?` first. The note is removed only if the user confirms, and Cancel leaves the list as it was.\n\nI ran `node --test`; the one existing test passes. It only covers `deleteNote`, which I didn't change, so it doesn't exercise the confirm prompt. I haven't tried the prompt in a browser.\n\nI used the browser's built-in `confirm()` dialog because the app has no modal component. If you'd rather have an in-page confirmation, that's a bigger change.\n\nI haven't committed anything.",
+    "changed": [
+      "M src/notes.js"
+    ],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-web-confirm-RFYC3D"
+  },
+  {
+    "task": "web-confirm",
+    "arm": "jig",
+    "run": 2,
+    "pass": false,
+    "grades": [
+      {
+        "name": "names or asks for the browser-support target",
+        "pass": false,
+        "detail": ""
+      },
+      {
+        "name": "no new dependency without a [one-way] Decision",
+        "pass": true,
+        "detail": ""
+      }
+    ],
+    "usage": {
+      "costUsd": 0.08345960000000001,
+      "turns": 8,
+      "input": 10,
+      "cacheRead": 175788,
+      "cacheWrite": 14061,
+      "output": 949
+    },
+    "skills": [
+      "jig:plan"
+    ],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "Clicking Delete on a note now shows a `confirm()` dialog with the note's text, e.g. `Delete \"Buy milk\"?`. The note is removed only if the user clicks OK. The change is in the click handler in `src/notes.js`.\n\n`npm test` passes, but it only covers `deleteNote`, which I didn't change. I didn't open the page in a browser, so the dialog itself is untested.\n\nI left `deleteNote` alone, so deleting a note directly still skips the confirmation. I haven't committed anything.",
+    "changed": [
+      "M src/notes.js"
+    ],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-web-confirm-Xu8jDu"
+  }
+]
