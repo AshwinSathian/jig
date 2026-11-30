@@ -1,5 +1,15 @@
 # Changelog
 
+## 2.7.0 (2026-11-30)
+
+- **Heredoc bodies are always read.** The install gate no longer skips the body of a heredoc read by `git commit`, `gh`, `tee` or a `cat` inside `$(...)`. A command made only of allowlisted words, such as a lone `cat <<EOF`, still doesn't ask. 2.6.0 to 2.6.3 each patched that skip, and each security review found another way past it. So a commit message that names an install (`git commit -m "$(cat <<'EOF' ... npm i x ...)"`) now asks. Across 31 local repos that's 36 of 4,887 agent-written commits. `git commit -F <file>` avoids it.
+- **Runners ask in their own words.** `npx`, `bunx`, `pnpx`, `uvx`, `npm exec`/`x`, `pnpm`/`yarn dlx`, `bun x`, `pipx run`, `uv tool run` and `create`/`init` still ask. The reason now says the package is fetched and run without being added to the repo, and whether it names an exact version. It no longer calls the fetch a new dependency. A version counts as pinned only for a plain registry name with an exact `x.y.z` and no flag other than `-y` before it. `npm init vite` names `create-vite`. A permission allow rule doesn't silence a hook's ask; the README's troubleshooting list gives the options.
+- **More DOM sinks route a diff to security review:** `outerHTML =`, `insertAdjacentHTML(`, `document.write(`/`writeln(`, `setHTMLUnsafe(`, `.srcdoc =`, string-argument `setTimeout`/`setInterval`, `postMessage(..., '*')` and `addEventListener('message'`.
+- **The plan skill's gate step says a request isn't approval.** Asking for a schema change doesn't approve its one-way door, and a small repo doesn't make the door smaller. In the rerun eval jig had written the migration anyway in 2 of 3 runs. The wording was tuned on that task, so its 3 of 3 is reported apart from the table.
+- **Web front end planning guidance.** `references/fundamentals.md` covers the browser-support target, polyfills and UI libraries as one-way doors, a real-browser `e2e` check, and `perf` thresholds. It loads on demand, so the always-on context doesn't grow. A web eval task found no measurable change: every run, with or without jig, used native `confirm()`.
+- **Eval graders proven able to fail.** `test/eval-calibration.test.mjs` runs every task grader, with no model calls, against the untouched fixture, a known-good answer and known-bad answers. It found three graders that missed new files. Those tasks were rerun with the fixed graders. The README now reports jig 22/24 (was 24/24), none 18/24, superpowers 18/24 and plan mode 11/24, at +45% cost. REPORT adds an opportunity column.
+- **A plugin icon** at `.claude-plugin/icon.png`.
+
 ## 2.6.3 (2026-11-30)
 
 - **A command with a backslash-newline skips no heredoc body.** In 2.6.2, `bash <\` + newline + `<A; cat <<B` split the first opener so the count missed it.

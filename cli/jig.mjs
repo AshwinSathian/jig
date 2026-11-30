@@ -8,7 +8,7 @@ import { statusSummary, draftSummary, findPlans, activePlans, doingSlice, plansD
 import { verifyPlan, changedNote, trailer } from './lib/verify.mjs';
 import { repoRoot } from './lib/git.mjs';
 
-const VERSION = '2.6.3';
+const VERSION = '2.7.0';
 const HELP = `jig ${VERSION}
 
 Usage:

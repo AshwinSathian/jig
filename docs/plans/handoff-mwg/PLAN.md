@@ -95,3 +95,5 @@ Checks: C7
 - 2026-11-30: Owner answers (one AskUserQuestion): heredoc (b), don't keep the bundle, delete the branch and gc, and tighten the gate wording. release-2.0.1 deleted, reflog expired, gc run; `git log --all -p` now has no match for either name.
 - 2026-11-30: Heredoc body skip deleted (readsBody, OWN_READER, OUTER_READER, mayskip, the skipUntil loop). Two C1 assertions changed from no-ask to ask: `git commit -m "$(cat <<'EOF' ... npm i x ...)"` and `git commit -F - <<EOF ... npm i x`. `cat <<'EOF'` with an install line stays no-ask, through the inert allowlist and not a skip.
 - 2026-11-30: Gate step gains one sentence (a request isn't approval; a small repo doesn't shrink the door). jig-only schema-change rerun: 3/3 ($0.22). It was tuned on that task, so the claims test keeps the file out of the table and README and REPORT report it apart.
+- 2026-11-30 12:55: jig verify S7: C7 pass
+- 2026-11-30: Versions bumped to 2.7.0 in the four places, with a CHANGELOG section. The PR is next.
