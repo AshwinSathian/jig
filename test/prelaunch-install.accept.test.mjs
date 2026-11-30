@@ -17,6 +17,7 @@ test('commands that only mention an install do not ask', () => {
   for (const cmd of [
     'git commit -m "npm i left-pad docs"',
     'git log --grep \'npm i foo\'',
+    'git log --grep "npm i .*"',
     'echo "npm i left-pad"',
     'grep -rn "pip install" .',
     'grep -rn \'npm install\' docs | head -5',
@@ -54,6 +55,11 @@ test('a mention that a shell could still run asks', () => {
     'git grep \\-O"npm i left-pad" foo',
     "git grep $'-O' 'npm i left-pad'",
     'rg "--pre" "npm i left-pad" x',
+    'git grep {-O"npm i left-pad",x} foo',
+    'git grep $X "npm i left-pad"',
+    'git grep "$X" "npm i left-pad"',
+    'git grep -- * "npm i left-pad"',
+    'rg ${P} "npm i left-pad"',
   ]) assert.equal(asks(dir, cmd), true, cmd);
   mkdirSync(join(dir, 'test')); mkdirSync(join(dir, 'docs'));
   for (const cmd of ['npm --prefix test i left-pad', 'pnpm -C test add left-pad', 'pnpm --filter docs add left-pad', 'yarn workspace docs add left-pad', 'yarn --cwd docs add left-pad', 'npm --cache test install left-pad', 'npm -- i left-pad', 'npm -g i left-pad'])
