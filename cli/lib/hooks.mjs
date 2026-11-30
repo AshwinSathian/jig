@@ -423,15 +423,21 @@ const NO_FETCH = new Set(['--no-install', '--no']);
 // Every install that names a package asks (2.4.6): the declared-install skip
 // of 2.4.3 to 2.4.5 was bypassed in every security review, so it's gone.
 const TAKES_VALUE = {
-  npm: ['-w', '--workspace', '--prefix', '--registry'],
+  npm: ['-w', '--workspace', '--prefix', '--registry', '--cache'],
   pnpm: ['-F', '--filter', '-C', '--dir', '--registry'],
   yarn: ['--cwd', '--registry'],
   bun: ['--cwd', '--registry'],
-  pypi: ['-r', '--requirement', '-c', '--constraint', '-e', '--editable', '--prefix', '-i', '--index-url'],
+  pypi: ['-r', '--requirement', '-c', '--constraint', '-e', '--editable', '--prefix', '-i', '--index-url', '-t', '--target'],
+  crates: ['--path', '--root', '--git', '--branch', '--tag', '--rev'],
   conda: ['-c', '--channel', '-n', '--name', '-p', '--prefix'],
   nuget: ['-v', '--version', '-s', '--source', '-f', '--framework'],
 };
-export function installedPackages(command, { cwd = null, root = null } = {}) {
+export function installedPackages(command, { cwd = null, root = null, depth = 0 } = {}) {
+  // Each shell operator in a quoted payload recurses once; a command with
+  // more than this many can't be judged, so it asks.
+  // Work grows with the number of installer words, so past a bound the
+  // command asks instead of being parsed (a hook that times out fails open).
+  if (depth > 64 || command.length > 100_000 || (command.match(/\b(?:npm|pnpm|yarn|bun|bunx|npx|pnpx|uvx|pip[\d.]*|uv|pipx|poetry|cargo|go|gem|composer|brew|conda|mamba|micromamba|deno|dotnet)\b/g) ?? []).length > 64) return [{ eco: 'shell', name: '(a command too long to judge)' }];
   if (inertCommand(command)) return [];
   // The local-bin skip holds only when nothing in the command can change
   // directory first: every segment starts with an allowlisted word (no cd,
@@ -439,49 +445,56 @@ export function installedPackages(command, { cwd = null, root = null } = {}) {
   const LOCAL_OK = new Set([...INERT, 'npx', 'bunx', 'npm', 'pnpm', 'yarn', 'node']);
   const moves = /\$\(|`|<\(|>\(/.test(command) || shellSegments(command).some((seg) => !LOCAL_OK.has(seg.split(/\s+/)[0]) || /\s-C\b|--prefix|\bcd\b|\bpushd\b/.test(seg));
   const found = [];
-  // Heredoc bodies are data; every other line counts, including the lines of
-  // a quoted multi-line payload (`bash -c 'echo hi<newline>npm i x'`).
-  for (const seg of shellSegments(command, { bodies: false })) {
-    const line = seg.replace(/\\\n/g, ' ').replace(/\n/g, ' ; ');
-    for (const { re, eco, first, tool } of INSTALLERS) {
-      let m = line.match(re);
-      // Each npm/pnpm/yarn/bun in the line is judged on its own, so
-      // `bash -c "npm test && npm i x"` can't hide the second behind the first.
-      if (tool) {
-        m = null;
-        for (const at of line.matchAll(/\b(?:npm|pnpm|yarn|bun)\b/g)) {
-          const here = line.slice(at.index).match(re);
-          if (here && here.index === 0 && toolMatches(tool, at[0], line.slice(at.index + at[0].length).trim().split(/\s+/))) { m = here; break; }
+  // Each line is judged on its own, including the lines of a quoted
+  // multi-line payload (`bash -c 'echo hi<newline>npm i x'`). A heredoc body
+  // is skipped only when `cat` or `tee` reads it (`git commit -m "$(cat
+  // <<'EOF' ...)"`); a body fed to a shell or interpreter is read.
+  for (const seg of shellSegments(command)) {
+    let skipUntil = null;
+    for (const line of seg.replace(/\\\n/g, ' ').split('\n')) {
+      if (skipUntil !== null) { if (line.trim() === skipUntil) skipUntil = null; continue; }
+      const h = line.match(HEREDOC);
+      if (h && HEREDOC_READER.test(line.slice(0, h.index))) skipUntil = h[2];
+      for (const { re, eco, first, tool } of INSTALLERS) {
+        let m = line.match(re);
+        // Each npm/pnpm/yarn/bun in the line is judged on its own, so
+        // `bash -c "npm test && npm i x"` can't hide the second behind the first.
+        if (tool) {
+          m = null;
+          for (const at of line.matchAll(/\b(?:npm|pnpm|yarn|bun)\b/g)) {
+            const here = line.slice(at.index).match(re);
+            if (here && here.index === 0 && toolMatches(tool, at[0], line.slice(at.index + at[0].length).trim().split(/\s+/))) { m = here; break; }
+          }
+        }
+        if (!m) continue;
+        const rest = m[m.length - 1] ?? '';
+        const runner = first && eco === 'npm' ? m[1] ?? 'npm' : null;
+        const takes = TAKES_VALUE[eco === 'npm' && m[1] ? m[1] : eco] ?? [];
+        const toks = rest.trim().split(/\s+/).filter(Boolean);
+        let flagged = false;
+        for (let i = 0; i < toks.length; i++) {
+          const t = toks[i];
+          // Only npm documents --no / --no-install as "never fetch".
+          if (runner && ['npx', 'npm'].includes(runner) && NO_FETCH.has(t) && !toks.slice(i + 1).some((x) => x === '--yes' || x === '-y')) break;
+          if (takes.includes(t)) { i++; flagged = true; continue; }
+          if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
+          if (t.startsWith('-')) { flagged = true; continue; }
+          // A shell operator inside a quoted payload ends this command; the rest
+          // is judged as a command line of its own.
+          if ([';', '&&', '||', '|', '&'].includes(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
+          if (t.startsWith('$(')) continue; // the substitution's own words follow
+          if (t === '.' || t.startsWith('./') || t.startsWith('/')) continue;
+          // A name in a variable can't be checked, so it asks as written.
+          const name = t.replace(/^['"(`]+|['")`;]+$/g, '');
+          if (!name) continue;
+          if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
+          found.push({ eco, name });
+          // `a;` ends the command too: judge what follows on its own.
+          if (/(?:;|&&|\|\|)['"]?$/.test(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
+          if (first) break;
         }
       }
-      if (!m) continue;
-      const rest = m[m.length - 1] ?? '';
-      const runner = first && eco === 'npm' ? m[1] ?? 'npm' : null;
-      const takes = TAKES_VALUE[eco === 'npm' && m[1] ? m[1] : eco] ?? [];
-      const toks = rest.trim().split(/\s+/).filter(Boolean);
-      let flagged = false;
-      for (let i = 0; i < toks.length; i++) {
-        const t = toks[i];
-        // Only npm documents --no / --no-install as "never fetch".
-        if (runner && ['npx', 'npm'].includes(runner) && NO_FETCH.has(t)) break;
-        if (takes.includes(t)) { i++; flagged = true; continue; }
-        if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
-        if (t.startsWith('-')) { flagged = true; continue; }
-        // A shell operator inside a quoted payload ends this command; the rest
-        // is judged as a command line of its own.
-        if ([';', '&&', '||', '|', '&'].includes(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root })); break; }
-        if (t.startsWith('$(')) continue; // the substitution's own words follow
-        if (t === '.' || t.startsWith('./') || t.startsWith('/')) continue;
-        // A name in a variable can't be checked, so it asks as written.
-        const name = t.replace(/^['"(`]+|['")`;]+$/g, '');
-        if (!name) continue;
-        if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
-        found.push({ eco, name });
-        // `a;` ends the command too: judge what follows on its own.
-        if (/(?:;|&&|\|\|)['"]?$/.test(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root })); break; }
-        if (first) break;
-      }
-    }
+  }
   }
   const seen = new Set();
   return found.filter((p) => { const k = `${p.eco}\0${p.name}`; if (seen.has(k)) return false; seen.add(k); return true; });
@@ -489,13 +502,20 @@ export function installedPackages(command, { cwd = null, root = null } = {}) {
 
 // A command split at unquoted ;, &&, ||, | and newlines. A heredoc body
 // stays with the segment that opened it, so its lines aren't commands.
+// A heredoc opener. Not after a word character or `)`: `$((1<<2))` is a shift.
+// Who may read a heredoc body without running it: cat, tee, and the
+// message of git commit or gh pr/issue (an allowlist; a shell, node or
+// python reading the body is judged on it).
+const HEREDOC_READER = /(?:\b(?:cat|tee)\b|^\s*git\s+commit\b|^\s*gh\s+(?:pr|issue)\s+\S+)[^<|;&]*$/;
+const HEREDOC = /(?<![\w)$])<<-?\s*(['"]?)([\w.-]+)\1/;
+
 export function shellSegments(cmd, { bodies = true } = {}) {
   const out = [];
   let cur = ''; let q = null; let hd = -1;
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
     // Where an unquoted `<<` starts: a quoted "<<EOF" opens no heredoc.
-    if (!q && c === '<' && cmd[i + 1] === '<' && hd === -1) hd = cur.length;
+    if (!q && c === '<' && cmd[i + 1] === '<' && hd === -1 && !/[\w)$]$/.test(cur)) hd = cur.length;
     if (q) { cur += c; if (c === '\\' && q === '"' && i + 1 < cmd.length) cur += cmd[++i]; else if (c === q) q = null; continue; }
     if (c === "'" || c === '"') { q = c; cur += c; continue; }
     if (c === '\\' && i + 1 < cmd.length) { cur += c + cmd[++i]; continue; }
@@ -598,7 +618,9 @@ export function preBash(input) {
   const cmd = input.tool_input?.command ?? '';
   const root = rootOf(input);
   if (activePlans(root).length) keepStartTree(root, sessionState(root, input));
-  const pkgs = installedPackages(cmd, { cwd: input.cwd ?? root, root });
+  // Fail closed: if the parser throws, the command still asks.
+  let pkgs;
+  try { pkgs = installedPackages(cmd, { cwd: input.cwd ?? root, root }); } catch (e) { pkgs = [{ eco: 'shell', name: `(jig could not parse this command: ${e.message})` }]; }
   if (!pkgs.length) {
     const seg = commitSegment(cmd);
     return seg ? commitGate(input, root, seg) : null;
