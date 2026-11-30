@@ -88,3 +88,22 @@ test('trivial does not match a dependency or build file change', () => {
 test('an empty diff has no triggers', () => {
   assert.deepEqual(triggersFor([], { plansDir: 'docs/plans' }), []);
 });
+
+// 2.7.0: DOM sinks that run markup or strings as code route to security.
+// The router over-matches on purpose; these negatives are the lines a loose
+// pattern would catch.
+test('DOM sinks route to security; their safe neighbours do not', () => {
+  const yes = [
+    'el.outerHTML = html;', "el.insertAdjacentHTML('beforeend', row);", 'document.write(msg);', 'document.writeln(msg);',
+    'el.setHTMLUnsafe(markup);', 'frame.srcdoc = page;', "setTimeout('tick()', 100);", 'setInterval("poll(" + id + ")", 500);',
+    'setTimeout(`run(${x})`, 0);', "win.postMessage(data, '*');", "parent.postMessage({ token }, \"*\");",
+    "window.addEventListener('message', onMsg);", 'self.addEventListener("message", (e) => run(e.data));',
+  ];
+  const no = [
+    'el.textContent = html;', 'setTimeout(fn, 0);', 'setTimeout(() => tick(), 100);', 'setInterval(poll, 500);',
+    "win.postMessage(data, 'https://app.example');", "el.addEventListener('click', onClick);", 'const h = el.outerHTML;',
+    'if (el.outerHTML === prev) return;', 'fs.writeFileSync(p, s);', 'out.write(chunk);', "const doc = frame.srcdoc;",
+  ];
+  for (const l of yes) assert.ok(has([f('src/page.js', [l])], 'security'), l);
+  for (const l of no) assert.ok(!has([f('src/page.js', [l])], 'security'), l);
+});

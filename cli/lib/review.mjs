@@ -199,6 +199,10 @@ const SECURITY_LINE = new RegExp([
   String.raw`\b(path\.(join|resolve)|os\.path\.join|open)\(.*\b(req|request|params|query|body|input|argv|args)\b`,
   String.raw`createHash\(\s*['"](md5|sha1)['"]|createCipher\(|Math\.random\(\).*\b(token|secret|id|nonce|salt)\b|crypto\.subtle|jwt\.(sign|verify|decode)`,
   String.raw`dangerouslySetInnerHTML|innerHTML\s*=`,
+  // DOM sinks that parse markup or run a string as code, and cross-window
+  // messages with no origin check.
+  String.raw`outerHTML\s*=(?!=)|insertAdjacentHTML\s*\(|document\.write(ln)?\s*\(|setHTMLUnsafe\s*\(|\.srcdoc\s*=(?!=)`,
+  String.raw`\bset(Timeout|Interval)\s*\(\s*['"\x60]|postMessage\s*\(.*,\s*['"]\*['"]|addEventListener\s*\(\s*['"]message['"]`,
 ].join('|'), 'i');
 
 // A removed line that checked who may do something: deleting an auth check

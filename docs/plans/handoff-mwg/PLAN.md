@@ -1,7 +1,7 @@
 # Hand-off close-out and Modern Web Guidance follow-ups
 
 Status: approved · Tier: full · Baseline: 9d645e3 · Updated: 2026-11-30
-Now: S2 building.
+Now: S3 building.
 
 ## Outcome
 Everything the owner still has to do before the announcement is drafted and handed over with exact commands, the hooks have run in a live Claude Code session, and a released jig asks about a runner fetch in runner words, routes more DOM sinks to security review, and has task graders proven able to fail.
@@ -42,12 +42,12 @@ Touch: `cli/lib/hooks.mjs`, `test/runner-ask.accept.test.mjs (new)`, `README.md`
 Checks: C1
 - Risk: a mixed command (an install and a runner) gets only one wording. Detect: C1 has `npx -y a@latest x && npm i b`. Fallback: the dependency wording wins and the runner is named in it.
 
-### S2: More DOM sinks route to security [doing]
+### S2: More DOM sinks route to security [done]
 Goal: `outerHTML =`, `insertAdjacentHTML(`, `document.write(`/`writeln(`, `setHTMLUnsafe(`, `.srcdoc =`, string-argument `setTimeout(`/`setInterval(`, `postMessage(` with `'*'`, `addEventListener('message'` trigger security; `el.textContent =` and `setTimeout(fn, 0)` don't. The new patterns' hits on jig's own `git log -p` are counted and logged.
 Touch: `cli/lib/review.mjs`, `test/review-triggers.test.mjs`
 Checks: C2
 
-### S3: Graders proven able to fail, and opportunity per task [todo]
+### S3: Graders proven able to fail, and opportunity per task [doing]
 Goal: a no-model test applies each task's graders to the untouched fixture and to a committed known-good answer; REPORT gains an opportunity column computed by the claims test, and names the near-zero tasks with a proposal to harden them.
 Touch: `evals/tasks/tasks.mjs`, `evals/tasks/known-good/ (new)`, `evals/run.mjs`, `test/eval-calibration.test.mjs (new)`, `test/prelaunch-claims.accept.test.mjs`, `evals/results/REPORT.md`, `README.md`
 Checks: C3, C4
@@ -80,3 +80,5 @@ Checks: C7
 - 2026-11-30: Approved by agent: the release door was decided by the owner's request; the branch-delete and heredoc doors stay open until the owner answers after S5, and no slice acts on them before that.
 - 2026-11-30 12:16: jig verify S1: C1 pass
 - 2026-11-30: S1 done. Runner matches (the INSTALLERS entries with `first`) get a fetch-and-run reason naming each package and whether it has an exact version; create/init show the create- package. C1 failed 5 of 11 on the baseline hooks.mjs. README troubleshooting: an allow rule can't override a hook ask, per the permissions docs.
+- 2026-11-30 12:17: jig verify S2: C2 pass
+- 2026-11-30: S2 done. Two SECURITY_LINE alternatives for the new sinks. On jig's own `git log -p --all` (12,322 added lines outside .md/.json) they hit 0 lines, which says little: jig has no browser code. The new test failed before the patterns were added.
