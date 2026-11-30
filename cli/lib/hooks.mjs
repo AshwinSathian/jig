@@ -415,8 +415,8 @@ const NO_FETCH = new Set(['--no-install', '--no']);
 
 // Package names an install command would add. Lockfile installs (`npm ci`,
 // bare `npm install`, `pip install -r req.txt`, `pip install -e .`) add none.
-// Segments are split quote-aware, continuation lines are joined, and a
-// heredoc body is left out. Redirections (`2>&1`, `> out.log`) are skipped,
+// Segments are split quote-aware, continuation lines are joined, and every
+// heredoc body is read. Redirections (`2>&1`, `> out.log`) are skipped,
 // and so is the value of a flag the matched tool really takes (npm `-w`,
 // pnpm `--filter`): anything else is reported, so an unknown flag can't hide
 // a package. Quoted text is still read, so `bash -c "npm i x"` asks.
@@ -447,23 +447,12 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
   const moves = /\$\(|`|<\(|>\(/.test(command) || shellSegments(command).some((seg) => !LOCAL_OK.has(seg.split(/\s+/)[0]) || /\s-C\b|--prefix|\bcd\b|\bpushd\b/.test(seg));
   const found = [];
   // Each line is judged on its own, including the lines of a quoted
-  // multi-line payload (`bash -c 'echo hi<newline>npm i x'`). A heredoc body
-  // is skipped only when `cat` or `tee` reads it (`git commit -m "$(cat
-  // <<'EOF' ...)"`); a body fed to a shell or interpreter is read.
-  // Two heredoc openers on one physical line of the raw command (even in
-  // different segments: `bash <<A; cat <<B`) leave body ownership to the
-  // shell's queue, so no body is skipped anywhere in the command.
-  // Fail closed: more than one `<<` anywhere in the command (any spelling:
-  // `bash<<A`, `x)<<B`, a shift) and no body is skipped.
-  // A backslash-newline can split a `<<` the count would miss, so it fails
-  // closed too.
-  const mayskip = !/\\\n/.test(command) && (command.match(/(?<!<)<<(?!<)/g) ?? []).length <= 1;
+  // multi-line payload (`bash -c 'echo hi<newline>npm i x'`) and every
+  // heredoc body. 2.6.0 to 2.6.3 skipped bodies that cat, tee or a commit
+  // message read, and each security review found a new spelling past that
+  // skip, so 2.7.0 removed it: a commit message that names an install asks.
   for (const seg of shellSegments(command)) {
-    let skipUntil = null;
     for (const line of seg.replace(/\\\n/g, ' ').split('\n')) {
-      if (skipUntil !== null) { if (line.trim() === skipUntil) skipUntil = null; continue; }
-      const h = line.match(HEREDOC);
-      if (h && mayskip && readsBody(line, h)) skipUntil = h[2];
       for (const { re, eco, first, tool } of INSTALLERS) {
         let m = line.match(re);
         // Each npm/pnpm/yarn/bun in the line is judged on its own, so
@@ -481,15 +470,16 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
         const takes = TAKES_VALUE[eco === 'npm' && m[1] ? m[1] : eco] ?? [];
         const toks = rest.trim().split(/\s+/).filter(Boolean);
         let flagged = false;
+        const flags = [];
         for (let i = 0; i < toks.length; i++) {
           const t = toks[i];
           // Only npm documents --no / --no-install as "never fetch".
           if (runner && ['npx', 'npm'].includes(runner) && NO_FETCH.has(t) && !toks.slice(i + 1).some((x) => x === '--yes' || x === '-y')) break;
-          if (takes.includes(t)) { i++; flagged = true; continue; }
+          if (takes.includes(t)) { flags.push(t); i++; flagged = true; continue; }
           if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
           // A git source given as --git=URL is what gets installed.
         if (eco === 'crates' && /^--git=/.test(t)) { found.push({ eco, name: t.slice(6) }); continue; }
-        if (t.startsWith('-')) { flagged = true; continue; }
+        if (t.startsWith('-')) { flags.push(t); flagged = true; continue; }
           // A shell operator inside a quoted payload ends this command; the rest
           // is judged as a command line of its own.
           if ([';', '&&', '||', '|', '&'].includes(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
@@ -499,7 +489,7 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
           const name = t.replace(/^['"(`]+|['")`;]+$/g, '');
           if (!name) continue;
           if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
-          found.push({ eco, name });
+          found.push({ eco, name, ...(first ? { run: tool === CREATE_VERBS ? 'create' : 'run', flags } : {}) });
           // `a;` ends the command too: judge what follows on its own.
           if (/(?:;|&&|\|\|)['"]?$/.test(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
           if (first) break;
@@ -508,34 +498,11 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
   }
   }
   const seen = new Set();
-  return found.filter((p) => { const k = `${p.eco}\0${p.name}`; if (seen.has(k)) return false; seen.add(k); return true; });
+  return found.filter((p) => { const k = `${p.eco}\0${p.name}\0${p.run ?? 'add'}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 // A command split at unquoted ;, &&, ||, | and newlines. A heredoc body
 // stays with the segment that opened it, so its lines aren't commands.
-// A heredoc opener. Not after a word character or `)`: `$((1<<2))` is a shift.
-// Who may read a heredoc body without running it: cat, tee, and the
-// message of git commit or gh pr/issue (an allowlist; a shell, node or
-// python reading the body is judged on it).
-// The command that owns the `<<` must be exactly cat or tee (files and a
-// `>` target allowed), nothing may follow on the line, and a `$(cat <<`
-// may sit only in the message of git commit or gh pr/issue.
-// cat and tee only when the body goes to stdout or /dev/null: a body
-// written to a file can be run later in the same command.
-const OWN_READER = /^\s*(?:cat(?:\s*>\s*\/dev\/null)?|tee|git\s+commit\b[^<|;&`$()]*\s(?:-F\s*-|--file[= ]-)|gh\s+(?:pr|issue)\s+[\w-]+\b[^<|;&`$()]*\s(?:-F\s*-|--body-file[= ]-))\s*$/;
-const OUTER_READER = /^\s*(?:git\s+commit|gh\s+(?:pr|issue)\s+[\w-]+)\b[^<|;&`$()]*$/;
-function readsBody(line, h) {
-  const pre = line.slice(0, h.index);
-  if (!/^\s*(?:>\s*\/dev\/null)?\s*$/.test(line.slice(h.index + h[0].length))) return false;
-  // One heredoc per line: with two, which body is whose is the shell's call.
-  if ((line.match(new RegExp(HEREDOC.source, 'g')) ?? []).length > 1) return false;
-  const at = pre.lastIndexOf('$(');
-  if (at === -1) return OWN_READER.test(pre);
-  return OWN_READER.test(pre.slice(at + 2)) && OUTER_READER.test(pre.slice(0, at));
-}
-// The delimiter must end at whitespace or the line end (`<<'EOF'x` is a
-// different word to the shell), or no body is skipped.
-const HEREDOC = /(?<![\w)$])<<-?\s*(['"]?)([\w.-]+)\1(?=\s|$)/;
 
 export function shellSegments(cmd, { bodies = true } = {}) {
   const out = [];
@@ -653,8 +620,43 @@ export function preBash(input) {
     const seg = commitSegment(cmd);
     return seg ? commitGate(input, root, seg) : null;
   }
-  const names = pkgs.map((p) => `${p.name} (${p.eco})`).join(', ');
-  return ask('install', `jig: this adds ${names}. A new dependency is a one-way door: check that the name is the real package (hallucinated names get registered by attackers), its age and downloads${activePlans(root).length ? ", and record it in the plan's Decisions" : ''}.`);
+  return ask('install', installReason(pkgs, activePlans(root).length > 0));
+}
+
+// A runner (npx, dlx, uvx, create) fetches code and runs it without adding
+// it to the repo, so it isn't a dependency decision; say what it is instead.
+// It still asks: an unpinned fetch runs whatever is published right now.
+// Pinned only from an allowlist: the whole token is a plain registry name
+// with an exact x.y.z version, and every flag before it is one that can't
+// change what is fetched (-y, -q). Any other flag (-p, --from, --registry), a
+// URL, git or path spec, a range or a tag: not shown as pinned.
+const PINNED = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@|==)\d+\.\d+\.\d+(?:-[\w.]+)?$/i;
+const SAFE_RUN_FLAGS = new Set(['-y', '--yes', '-q', '--quiet']);
+const pinned = (p) => PINNED.test(p.name) && (p.flags ?? []).every((f) => SAFE_RUN_FLAGS.has(f));
+// A bare npm name (optional scope, optional version): what create/init runs.
+const NPM_NAME = /^(?:(@[a-z0-9][\w.-]*)(?:\/([a-z0-9][\w.-]*))?|([a-z0-9][\w.-]*))(@[\w.^~<>=-]+)?$/i;
+function shown(p) {
+  if (p.run !== 'create') return p.name;
+  // `npm init vite` runs create-vite; `@scope/x` runs @scope/create-x.
+  // Anything else (a URL, git or path source) is shown as written.
+  const m = p.name.match(NPM_NAME);
+  if (!m) return `${p.name} (not a registry name)`;
+  const [, scope, sub, bare, ver = ''] = m;
+  return scope ? `${scope}/create${sub ? `-${sub}` : ''}${ver}` : `create-${bare}${ver}`;
+}
+export function installReason(pkgs, planActive) {
+  const label = (p) => `${shown(p)} (${p.eco})`;
+  const adds = pkgs.filter((p) => !p.run);
+  const runs = pkgs.filter((p) => p.run);
+  const check = 'check that the name is the real package (hallucinated names get registered by attackers), its age and downloads';
+  const out = [];
+  if (adds.length) out.push(`this adds ${adds.map(label).join(', ')}. A new dependency is a one-way door: ${check}${planActive ? ", and record it in the plan's Decisions" : ''}.`);
+  if (runs.length) {
+    const loose = runs.filter((p) => !pinned(p));
+    const pin = loose.length ? `${loose.map(shown).join(', ')} ${loose.length > 1 ? 'have' : 'has'} no exact version jig can confirm, so it can run whatever is published now` : 'It names an exact version';
+    out.push(`this fetches and runs ${runs.map(label).join(', ')} without adding it to the repo. ${pin}. Before approving, ${check}.`);
+  }
+  return `jig: ${out.join(' Also, ')}`;
 }
 
 // The reason when a plan's last Log entry is `Blocked: <reason>`: the

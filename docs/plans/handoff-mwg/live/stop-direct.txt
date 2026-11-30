@@ -1,0 +1,10 @@
+$ jig hook session-start   (session direct2)
+$ echo "export const a = 3;" > src/a.js && jig verify --record
+FAIL S1.1 (0.0s) grep -q "a = 2" src/a.js
+     exit 1 (expected 0): 
+0/1 passed · recorded in the plan Log
+$ jig hook stop
+{"decision":"block","reason":"jig (docs/plans/demo/PLAN.md): the last `jig verify` had failing checks (S1.1). Rounds so far: S1.1 (round 1 of 3). Fix the code, not the check, and verify again, or tell the user plainly they are failing; don't describe the slice as done."}
+$ echo "export const a = 2;" > src/a.js && jig verify --record && jig hook stop
+PASS S1.1 (0.0s) grep -q "a = 2" src/a.js
+(empty output: Stop allows)

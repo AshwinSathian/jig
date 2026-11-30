@@ -71,7 +71,7 @@ What matters most, and why:
 - **Risks** say how you'd notice each one and what you'd do instead. Don't score them.
 - **No time estimates.** They are unreliable, and they turn into deadlines. Scope (slices, files, checks) is the measure.
 
-Read `references/fundamentals.md` for the areas the change touches (concurrency, databases, networking, distributed systems, performance, design). Read `references/security.md` when it touches auth, input, secrets, dependencies, MCP or production. Read `references/safe-change.md` when it changes something people already use. Read `references/mechanisms.md` when a requirement must keep holding after the work is done; it may belong in a hook, test or lint rule rather than in prose.
+Read `references/fundamentals.md` for the areas the change touches (concurrency, databases, networking, distributed systems, performance, web front end, design). Read `references/security.md` when it touches auth, input, secrets, dependencies, MCP or production. Read `references/safe-change.md` when it changes something people already use. Read `references/mechanisms.md` when a requirement must keep holding after the work is done; it may belong in a hook, test or lint rule rather than in prose.
 
 When a slice changes UI and the loupe skill is available, add a loupe review of the affected screens to that slice's done-when. When the humanizing-writing skill is available, follow it for the human layer and for PR descriptions.
 
@@ -83,7 +83,7 @@ At the full and program tiers, and whenever a one-way door is involved, hand the
 
 ## 6. Gate
 
-Stop for the owner when the plan has a one-way door, a destructive step, or an open question in Questions. Otherwise, approve it yourself and say so in the Log: "approved by agent; no gate applied". The owner can still read it afterwards.
+Stop for the owner when the plan has a one-way door, a destructive step, or an open question in Questions. A request for the change is not approval of its one-way door, and a small repo doesn't make the door smaller: ask before writing the migration, the dependency or the deletion. Otherwise, approve it yourself and say so in the Log: "approved by agent; no gate applied". The owner can still read it afterwards.
 
 - **In plan mode:** project files can't be written. Put the whole plan in the plan-mode plan file and exit plan mode for approval. Once it's approved, write `docs/plans/<slug>/PLAN.md` and `checks.json` from it before doing anything else.
 - **Outside plan mode:** show the owner the human layer's outcome, one-way decisions and questions, in about ten lines, with the file path. Wait for their answer if a gate applies.
