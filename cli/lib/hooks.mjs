@@ -112,6 +112,14 @@ function sameFile(a, b) {
   } catch { return a === b; } // a file that doesn't exist yet: compare paths
 }
 
+// A checks.json that may not exist yet: same resolved directory, file name
+// compared without case (macOS and Windows ignore it).
+function sameChecksPath(a, b) {
+  if (basename(a).toLowerCase() !== basename(b).toLowerCase()) return false;
+  const real = (d) => { try { return realpathSync(d).toLowerCase(); } catch { return d.toLowerCase(); } };
+  return real(dirname(a)) === real(dirname(b));
+}
+
 // Rule files: what the agent and the reviewers are told. The Claude Code
 // code-review post treats them, and CI workflows, as paths a person reads.
 // Claude Code also reads CLAUDE.md and .claude/ below the root. Compared in
@@ -268,7 +276,7 @@ function guardEdit(input) {
     }
     // A new checks.json beside a brief plan would replace its frozen Checks
     // commands without either freeze seeing it.
-    if (!checks.exists && sameFile(abs, checks.path) && briefChecks(plan).length) {
+    if (!checks.exists && sameChecksPath(abs, checks.path) && briefChecks(plan).length) {
       return ask('freeze', `jig: creating ${relative(root, checks.path)} replaces the Checks commands in ${relative(root, path)}, which are frozen while the plan is approved. Changing a plan's checks is the owner's call; log it in the plan.`);
     }
     if (checks.exists && sameFile(abs, checks.path)) {
@@ -459,7 +467,9 @@ export function installedPackages(command, { cwd = null, root = null } = {}) {
         if (takes.includes(t)) { i++; flagged = true; continue; }
         if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
         if (t.startsWith('-')) { flagged = true; continue; }
-        if (t === ';') break;
+        // A shell operator inside a quoted payload ends this command; the rest
+        // is judged as a command line of its own.
+        if ([';', '&&', '||', '|', '&'].includes(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root })); break; }
         if (t.startsWith('$(')) continue; // the substitution's own words follow
         if (t === '.' || t.startsWith('./') || t.startsWith('/')) continue;
         // A name in a variable can't be checked, so it asks as written.
@@ -467,11 +477,14 @@ export function installedPackages(command, { cwd = null, root = null } = {}) {
         if (!name) continue;
         if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
         found.push({ eco, name });
+        // `a;` ends the command too: judge what follows on its own.
+        if (/(?:;|&&|\|\|)['"]?$/.test(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root })); break; }
         if (first) break;
       }
     }
   }
-  return found;
+  const seen = new Set();
+  return found.filter((p) => { const k = `${p.eco}\0${p.name}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 // A command split at unquoted ;, &&, ||, | and newlines. A heredoc body
