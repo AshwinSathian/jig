@@ -368,12 +368,12 @@ export function inertCommand(cmd) {
     // hostname helper.
     // git takes abbreviated and grouped options (`--open-f`, `-nO`), so its
     // flags come from an allowlist too: anything else keeps the scan.
-    // git and rg take options that start programs, so any expansion jig
-    // doesn't model fails closed: `$` anywhere (a variable can hold -O...),
-    // and unquoted braces, globs or a leading ~ (a file named -O... matches).
-    // A backslash or an unbalanced quote also fails closed, since either
-    // changes which characters are quoted.
-    if ((w[0] === 'git' || w[0] === 'rg') && (/[$\\]/.test(seg) || /['"]/.test(seg.replace(/'[^']*'|"[^"]*"/g, '')) || /[{}*?[\]~]/.test(seg.replace(/'[^']*'|"[^"]*"/g, '')))) return false;
+    // git and rg take options that start programs, so their segments must
+    // be plain: outside simple quoted strings (no $ or backslash anywhere),
+    // only a conservative character set. Anything else (expansion, escapes,
+    // globs, unbalanced quotes) keeps the install scan. An allowlist: three
+    // reviews in a row found a new character the denylist missed.
+    if ((w[0] === 'git' || w[0] === 'rg') && (/[$\\`]/.test(seg) || !/^[\w\s.,:/@%+=-]*$/.test(seg.replace(/'[^']*'|"[^"]*"/g, '')))) return false;
     if (w[0] === 'git') return INERT_GIT.has(w[1]) && w.slice(2).every((t) => !t.startsWith('-') || GIT_FLAG.test(t));
     if (w[0] === 'rg' && w.some((t) => /^--(?:pre|hostname-bin)/.test(t))) return false;
     return INERT.has(w[0]);
