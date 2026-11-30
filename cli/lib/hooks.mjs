@@ -300,13 +300,14 @@ function guardEdit(input) {
 // install`), and npm's own spellings count (`in`, `isntall`). `first`: a
 // runner (npx, dlx, exec) that fetches only its first argument.
 const NPM_VERB = String.raw`(?:i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|add)`;
-const FLAGS = String.raw`(?:\s+-\S+)*`;
+// The subcommand that makes each tool a fetching runner.
+const RUNNER_VERBS = { npm: ['exec', 'x'], bun: ['x'], pnpm: ['dlx'], yarn: ['dlx'] };
 const INSTALLERS = [
-  { re: new RegExp(String.raw`\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+${NPM_VERB}\b(.*)`), eco: 'npm', tool: true },
+  { re: new RegExp(String.raw`\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+${NPM_VERB}\b(.*)`), eco: 'npm', tool: 'install' },
   { re: /\b(bun)\s+a\b(.*)/, eco: 'npm' },
   { re: /\b(npx|bunx|pnpx)\b(.*)/, eco: 'npm', first: true },
   // Only the runners that fetch: `pnpm exec` and `yarn exec` run local bins.
-  { re: new RegExp(String.raw`\b(?:npm${FLAGS}\s+(?:exec|x)|bun${FLAGS}\s+x|(?:pnpm|yarn)${FLAGS}\s+dlx)\b(.*)`), eco: 'npm', first: true },
+  { re: /\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+(?:exec|x|dlx)\b(.*)/, eco: 'npm', first: true, tool: RUNNER_VERBS },
   { re: /\b(?:uvx|uv\s+tool\s+run|pipx\s+run)\b(.*)/, eco: 'pypi', first: true },
   { re: /\b(?:pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip|uv\s+tool|pipx)\b(?:\s+\S+)*?\s+install\b(.*)/, eco: 'pypi' },
   { re: /\b(?:uv|poetry)\s+add\b(.*)/, eco: 'pypi' },
@@ -326,17 +327,25 @@ const INSTALLERS = [
 // still asks.
 const NOT_INSTALL = new Set(['run', 'run-script', 'rum', 'urn', 'test', 'tst', 't', 'start', 'stop', 'restart', 'why', 'explain', 'ls', 'list', 'll', 'la', 'view', 'info', 'show', 'outdated', 'audit', 'publish', 'pack', 'version', 'config', 'cache', 'help', 'search', 'doctor', 'prune', 'dedupe', 'fund', 'remove', 'rm', 'uninstall', 'un', 'unlink', 'bin', 'root', 'prefix', 'docs', 'repo', 'pkg', 'query']);
 
-// True when the tool's subcommand (its first word that isn't a flag or a
-// known flag's value) installs nothing. An unknown flag before it could take
-// a value, so the subcommand can't be told: the old scan stands.
-function notInstall(words, takes) {
+// The tool's subcommand: its first word that isn't a flag or a known flag's
+// value. null when an unknown flag comes first (it could take a value, so the
+// subcommand can't be told) and the old scan stands.
+function subcommand(words, takes) {
   for (let i = 0; i < words.length; i++) {
     const w = words[i];
     if (takes.includes(w)) { i++; continue; }
-    if (w.startsWith('-')) { if (w.includes('=') || ['-g', '--global', '-D', '-E', '-S', '-O', '-W', '--save-dev'].includes(w)) continue; return false; }
-    return NOT_INSTALL.has(w);
+    if (w.startsWith('-')) { if (w.includes('=') || ['-g', '--global', '-D', '-E', '-S', '-O', '-W', '--save-dev'].includes(w)) continue; return null; }
+    return w;
   }
-  return false;
+  return null;
+}
+// Whether this occurrence of a tool can be what the installer entry means:
+// for installs, unless its subcommand installs nothing; for runners, only
+// when its subcommand is that tool's fetching runner verb.
+function toolMatches(kind, tool, words) {
+  const sub = subcommand(words, TAKES_VALUE[tool] ?? []);
+  if (kind === 'install') return sub === null || !NOT_INSTALL.has(sub);
+  return sub === null || kind[tool].includes(sub);
 }
 
 // Commands that only print or search their arguments. A command made only of
@@ -346,13 +355,16 @@ function notInstall(words, takes) {
 // other word, including a shell, xargs or eval after a pipe, keeps the scan.
 const INERT = new Set(['grep', 'egrep', 'fgrep', 'rg', 'echo', 'printf', 'cat', 'head', 'tail', 'wc', 'ls']);
 const INERT_GIT = new Set(['commit', 'log', 'grep', 'show', 'diff', 'status']);
+const GIT_FLAG = /^(?:-(?:[mnaiqsFlwcE]+|\d+)|--(?:message|grep|oneline|stat|all|format|pretty|since|until|author|no-edit|amend|name-only|name-status|max-count|quiet|signoff|fixed-strings|ignore-case|line-number|count|files-with-matches|word-regexp|extended-regexp|short|porcelain|cached|staged)(?:=.*)?)$/;
 export function inertCommand(cmd) {
   if (/\$\(|`|<\(|>\(/.test(cmd)) return false;
   return shellSegments(cmd).every((seg) => {
     const w = seg.split(/\s+/);
     // Options that start a program: git grep's pager, rg's preprocessor and
     // hostname helper.
-    if (w[0] === 'git') return INERT_GIT.has(w[1]) && !w.some((t) => /^['"]?(?:-O|--open-files-in-pager|--ext-diff|--textconv)/.test(t));
+    // git takes abbreviated and grouped options (`--open-f`, `-nO`), so its
+    // flags come from an allowlist too: anything else keeps the scan.
+    if (w[0] === 'git') return INERT_GIT.has(w[1]) && w.slice(2).every((t) => !/^['"]?-/.test(t) || GIT_FLAG.test(t.replace(/^['"]/, '')));
     if (w[0] === 'rg' && w.some((t) => /^['"]?--(?:pre|hostname-bin)/.test(t))) return false;
     return INERT.has(w[0]);
   });
@@ -395,14 +407,26 @@ const TAKES_VALUE = {
 };
 export function installedPackages(command, { cwd = null, root = null } = {}) {
   if (inertCommand(command)) return [];
-  const moves = shellSegments(command).some((seg) => /^(?:cd|pushd)\b/.test(seg));
+  // The local-bin skip holds only when nothing in the command can change
+  // directory first: every segment starts with an allowlisted word (no cd,
+  // subshell, env -C or nested shell) and there's no command substitution.
+  const LOCAL_OK = new Set([...INERT, 'npx', 'bunx', 'npm', 'pnpm', 'yarn', 'node']);
+  const moves = /\$\(|`|<\(|>\(/.test(command) || shellSegments(command).some((seg) => !LOCAL_OK.has(seg.split(/\s+/)[0]) || /\s-C\b|--prefix|\bcd\b|\bpushd\b/.test(seg));
   const found = [];
   for (const seg of shellSegments(command)) {
     const line = seg.replace(/\\\n/g, ' ').split('\n')[0];
     for (const { re, eco, first, tool } of INSTALLERS) {
-      const m = line.match(re);
+      let m = line.match(re);
+      // Each npm/pnpm/yarn/bun in the line is judged on its own, so
+      // `bash -c "npm test && npm i x"` can't hide the second behind the first.
+      if (tool) {
+        m = null;
+        for (const at of line.matchAll(/\b(?:npm|pnpm|yarn|bun)\b/g)) {
+          const here = line.slice(at.index).match(re);
+          if (here && here.index === 0 && toolMatches(tool, at[0], line.slice(at.index + at[0].length).trim().split(/\s+/))) { m = here; break; }
+        }
+      }
       if (!m) continue;
-      if (tool && notInstall(line.slice(m.index + m[1].length).trim().split(/\s+/), TAKES_VALUE[m[1]] ?? [])) continue;
       const rest = m[m.length - 1] ?? '';
       const runner = first && eco === 'npm' ? m[1] ?? 'npm' : null;
       const takes = TAKES_VALUE[eco === 'npm' && m[1] ? m[1] : eco] ?? [];
