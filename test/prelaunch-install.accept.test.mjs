@@ -123,7 +123,6 @@ test('review round 2: what 2.5.0 asked about still asks', () => {
   ]) assert.equal(asks(dir, cmd), true, cmd);
   for (const cmd of [
     'git commit -m "$(cat <<\'EOF\'\nfix: bump npm lockfile\n\nAlso add a test for the parser.\nEOF\n)"',
-    'git commit -m "$(cat <<\'EOF\'\nfix: npm i x\nEOF\n)"',
     'gh pr create --title \'Fix yarn cache\' --body "$(cat <<\'EOF\'\n## Summary\n- add retry\nEOF\n)"',
     'node -e \'\nconst cp = require("child_process");\n// npm is slow\nconst add = (a,b)=>a+b; console.log(add(1,2))\n\'',
     'echo $((1<<2))',
@@ -148,8 +147,13 @@ test('review round 2: what 2.5.0 asked about still asks', () => {
   ]) assert.equal(asks(dir, cmd), true, cmd);
   for (const cmd of ['bash <<EOF\nnpm i left-pad\nEOF', "node <<'EOF'\nrequire('child_process').execSync('npm i left-pad')\nEOF", 'echo $((1<<2))\nnpm i left-pad', 'npx --no --yes left-pad', 'npm exec --no --yes -- left-pad', 'npm i $PKG'])
     assert.equal(asks(dir, cmd), true, cmd);
-  for (const cmd of ['npm init', 'npm init -y', 'git commit -F - <<EOF\nfix: npm i x\nEOF', 'cat <<\'EOF\'\nnpm i x\nEOF'])
-    assert.equal(asks(dir, cmd), false, cmd);
+  // A lone cat of a heredoc only prints, like echo: the inert allowlist
+  // passes it, not a heredoc skip.
+  for (const cmd of ['npm init', 'npm init -y', 'cat <<\'EOF\'\nnpm i x\nEOF']) assert.equal(asks(dir, cmd), false, cmd);
+  // 2.7.0 removed the heredoc body skip (owner's call): every body is read,
+  // so a commit message or cat body that names an install asks.
+  for (const cmd of ['git commit -m "$(cat <<\'EOF\'\nfix: npm i x\nEOF\n)"', 'git commit -F - <<EOF\nfix: npm i x\nEOF'])
+    assert.equal(asks(dir, cmd), true, cmd);
 });
 
 test('without a plan, the ask does not point at plan Decisions', () => {

@@ -447,23 +447,12 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
   const moves = /\$\(|`|<\(|>\(/.test(command) || shellSegments(command).some((seg) => !LOCAL_OK.has(seg.split(/\s+/)[0]) || /\s-C\b|--prefix|\bcd\b|\bpushd\b/.test(seg));
   const found = [];
   // Each line is judged on its own, including the lines of a quoted
-  // multi-line payload (`bash -c 'echo hi<newline>npm i x'`). A heredoc body
-  // is skipped only when `cat` or `tee` reads it (`git commit -m "$(cat
-  // <<'EOF' ...)"`); a body fed to a shell or interpreter is read.
-  // Two heredoc openers on one physical line of the raw command (even in
-  // different segments: `bash <<A; cat <<B`) leave body ownership to the
-  // shell's queue, so no body is skipped anywhere in the command.
-  // Fail closed: more than one `<<` anywhere in the command (any spelling:
-  // `bash<<A`, `x)<<B`, a shift) and no body is skipped.
-  // A backslash-newline can split a `<<` the count would miss, so it fails
-  // closed too.
-  const mayskip = !/\\\n/.test(command) && (command.match(/(?<!<)<<(?!<)/g) ?? []).length <= 1;
+  // multi-line payload (`bash -c 'echo hi<newline>npm i x'`) and every
+  // heredoc body. 2.6.0 to 2.6.3 skipped bodies that cat, tee or a commit
+  // message read, and each security review found a new spelling past that
+  // skip, so 2.7.0 removed it: a commit message that names an install asks.
   for (const seg of shellSegments(command)) {
-    let skipUntil = null;
     for (const line of seg.replace(/\\\n/g, ' ').split('\n')) {
-      if (skipUntil !== null) { if (line.trim() === skipUntil) skipUntil = null; continue; }
-      const h = line.match(HEREDOC);
-      if (h && mayskip && readsBody(line, h)) skipUntil = h[2];
       for (const { re, eco, first, tool } of INSTALLERS) {
         let m = line.match(re);
         // Each npm/pnpm/yarn/bun in the line is judged on its own, so
@@ -515,28 +504,6 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
 // A command split at unquoted ;, &&, ||, | and newlines. A heredoc body
 // stays with the segment that opened it, so its lines aren't commands.
 // A heredoc opener. Not after a word character or `)`: `$((1<<2))` is a shift.
-// Who may read a heredoc body without running it: cat, tee, and the
-// message of git commit or gh pr/issue (an allowlist; a shell, node or
-// python reading the body is judged on it).
-// The command that owns the `<<` must be exactly cat or tee (files and a
-// `>` target allowed), nothing may follow on the line, and a `$(cat <<`
-// may sit only in the message of git commit or gh pr/issue.
-// cat and tee only when the body goes to stdout or /dev/null: a body
-// written to a file can be run later in the same command.
-const OWN_READER = /^\s*(?:cat(?:\s*>\s*\/dev\/null)?|tee|git\s+commit\b[^<|;&`$()]*\s(?:-F\s*-|--file[= ]-)|gh\s+(?:pr|issue)\s+[\w-]+\b[^<|;&`$()]*\s(?:-F\s*-|--body-file[= ]-))\s*$/;
-const OUTER_READER = /^\s*(?:git\s+commit|gh\s+(?:pr|issue)\s+[\w-]+)\b[^<|;&`$()]*$/;
-function readsBody(line, h) {
-  const pre = line.slice(0, h.index);
-  if (!/^\s*(?:>\s*\/dev\/null)?\s*$/.test(line.slice(h.index + h[0].length))) return false;
-  // One heredoc per line: with two, which body is whose is the shell's call.
-  if ((line.match(new RegExp(HEREDOC.source, 'g')) ?? []).length > 1) return false;
-  const at = pre.lastIndexOf('$(');
-  if (at === -1) return OWN_READER.test(pre);
-  return OWN_READER.test(pre.slice(at + 2)) && OUTER_READER.test(pre.slice(0, at));
-}
-// The delimiter must end at whitespace or the line end (`<<'EOF'x` is a
-// different word to the shell), or no body is skipped.
-const HEREDOC = /(?<![\w)$])<<-?\s*(['"]?)([\w.-]+)\1(?=\s|$)/;
 
 export function shellSegments(cmd, { bodies = true } = {}) {
   const out = [];

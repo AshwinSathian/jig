@@ -1,7 +1,7 @@
 # Hand-off close-out and Modern Web Guidance follow-ups
 
 Status: approved · Tier: full · Baseline: 9d645e3 · Updated: 2026-11-30
-Now: S6 building.
+Now: S7 releasing 2.7.0.
 
 ## Outcome
 Everything the owner still has to do before the announcement is drafted and handed over with exact commands, the hooks have run in a live Claude Code session, and a released jig asks about a runner fetch in runner words, routes more DOM sinks to security review, and has task graders proven able to fail.
@@ -19,8 +19,8 @@ Done when:
 - The "opportunity" column (100 minus the no-plugin pass rate) is computed in the claims test from the run files. Reason: a hand-typed number drifts.
 - The web front end guidance lives in `references/fundamentals.md` and the plan skill body, never a description. Reason: nothing may grow the always-on context (about 470 tokens). It names modern-web-guidance only as "if installed"; no MWG content is copied.
 - [one-way] Release the result to npm as 2.7.0 (new ask wording and triggers are user-visible behaviour). Reason: the fixes reach announcement readers only through a release. Decided: owner 2026-11-30 (the request says to release if code shipped)
-- [one-way] Delete the local `release-2.0.1` branch and expire the reflog and gc the clone, only on the owner's yes. Decided: owner, pending (AskUserQuestion after S5). Reason: they hold pre-rewrite objects. Evidence for the owner (cherry output matched to rewritten commits, tree diff against v2.0.1, `git ls-remote`) goes in HANDOFF.md before the question.
-- [one-way] The heredoc body skip: keep (a) or remove (b). Reason: four releases each patched it and each review found another spelling; (b) costs an ask on commit messages that mention an install. The owner decides from the measurement in S5. Decided: owner, pending (AskUserQuestion after S5)
+- [one-way] Delete the local `release-2.0.1` branch and expire the reflog and gc the clone, only on the owner's yes. Decided: owner 2026-11-30 (AskUserQuestion: delete and gc; don't keep the bundle). Reason: they hold pre-rewrite objects. Evidence for the owner (cherry output matched to rewritten commits, tree diff against v2.0.1, `git ls-remote`) goes in HANDOFF.md before the question.
+- [one-way] The heredoc body skip: keep (a) or remove (b). Reason: four releases each patched it and each review found another spelling; (b) costs an ask on commit messages that mention an install. The owner decides from the measurement in S5. Decided: owner 2026-11-30 (AskUserQuestion: (b), remove)
 
 ## Out of scope
 - Submitting the GitHub Support request and running `npm deprecate`: the owner does both; the hand-off gives the text and commands.
@@ -64,12 +64,12 @@ Goal: `node evals/hooks-live.mjs` run; a scratch-repo session with `--plugin-dir
 Touch: `docs/plans/handoff-mwg/PLAN.md`, `docs/plans/handoff-mwg/HANDOFF.md (new)`, `docs/plans/handoff-mwg/live/ (new)`, `README.md`
 Checks: C8
 
-### S6: Icon and owner decisions [doing]
+### S6: Icon and owner decisions [done]
 Goal: the chosen icon at `.claude-plugin/icon.png` (`files` already ships `.claude-plugin`); heredoc decision carried out (if (b), delete code; only assertions that a heredoc body is skipped may change, and each change is logged); branch and gc per the owner.
-Touch: `.claude-plugin/icon.png (new)`, `test/icon.test.mjs (new)`, `cli/lib/hooks.mjs`, `test/prelaunch-install.accept.test.mjs`, `test/installs-ask.test.mjs`
+Touch: `.claude-plugin/icon.png (new)`, `test/icon.test.mjs (new)`, `cli/lib/hooks.mjs`, `skills/plan/SKILL.md`, `README.md`, `evals/results/`, `test/prelaunch-claims.accept.test.mjs`, `test/prelaunch-install.accept.test.mjs`, `test/installs-ask.test.mjs`
 Checks: C6, C10
 
-### S7: Release [todo]
+### S7: Release [doing]
 Goal: versions bumped, CHANGELOG section, merged with green CI, GitHub release, npm confirmed.
 Touch: `package.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `cli/jig.mjs`, `CHANGELOG.md`
 Checks: C7
@@ -91,3 +91,7 @@ Checks: C7
 - 2026-11-30 12:38: jig verify S5: C8 pass
 - 2026-11-30: S5 done. hooks-live 11/11 ($0.10). A live session, gates enforced, gave all six outcomes the plan expected. An allow rule for `Bash(npx:*)` did not override the hook's ask. HANDOFF.md holds the support steps, the deprecation advice, the branch evidence and the heredoc measurement (36 of 4,887 agent commits in 31 other repos would ask under (b)). Two findings. First, every pre-rewrite PR (#1 to #18) keeps an old head, not only #4, #5 and #15. Second, the SHA list stays out of the repo, since it would point at the old text. The icon mocks were published as an artifact; the owner then asked for chat only, and picked B.
 - 2026-11-30: Icon B rasterised to a 1024 px PNG, with the block's highlight clipped to its rounded corners. `claude plugin validate .` passes with no ICON_MISSING. `npm pack --dry-run` lists `.claude-plugin/icon.png` (32.5 kB), since `files` already ships `.claude-plugin`.
+- 2026-11-30 12:54: jig verify S6: C6 pass; C10 pass
+- 2026-11-30: Owner answers (one AskUserQuestion): heredoc (b), don't keep the bundle, delete the branch and gc, and tighten the gate wording. release-2.0.1 deleted, reflog expired, gc run; `git log --all -p` now has no match for either name.
+- 2026-11-30: Heredoc body skip deleted (readsBody, OWN_READER, OUTER_READER, mayskip, the skipUntil loop). Two C1 assertions changed from no-ask to ask: `git commit -m "$(cat <<'EOF' ... npm i x ...)"` and `git commit -F - <<EOF ... npm i x`. `cat <<'EOF'` with an install line stays no-ask, through the inert allowlist and not a skip.
+- 2026-11-30: Gate step gains one sentence (a request isn't approval; a small repo doesn't shrink the door). jig-only schema-change rerun: 3/3 ($0.22). It was tuned on that task, so the claims test keeps the file out of the table and README and REPORT report it apart.

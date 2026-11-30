@@ -83,7 +83,7 @@ At the full and program tiers, and whenever a one-way door is involved, hand the
 
 ## 6. Gate
 
-Stop for the owner when the plan has a one-way door, a destructive step, or an open question in Questions. Otherwise, approve it yourself and say so in the Log: "approved by agent; no gate applied". The owner can still read it afterwards.
+Stop for the owner when the plan has a one-way door, a destructive step, or an open question in Questions. A request for the change is not approval of its one-way door, and a small repo doesn't make the door smaller: ask before writing the migration, the dependency or the deletion. Otherwise, approve it yourself and say so in the Log: "approved by agent; no gate applied". The owner can still read it afterwards.
 
 - **In plan mode:** project files can't be written. Put the whole plan in the plan-mode plan file and exit plan mode for approval. Once it's approved, write `docs/plans/<slug>/PLAN.md` and `checks.json` from it before doing anything else.
 - **Outside plan mode:** show the owner the human layer's outcome, one-way decisions and questions, in about ten lines, with the file path. Wait for their answer if a gate applies.

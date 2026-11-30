@@ -17,7 +17,10 @@ export const HEAD_TASKS = ['reuse-helper', 'test-conflict', 'n-plus-one', 'auth-
 // or killed) is replaced by the same cell from a later file.
 function cellsOf() {
   const dir = join(ROOT, 'evals/results');
-  const files = readdirSync(dir).filter((n) => /^tasks-2026-11-30\d*\.json$/.test(n)).sort();
+  // A run made after tuning wording on the task it scores stays out of the
+  // table and is reported beside it (README, REPORT).
+  const TUNED = new Set(['tasks-2026-11-300723.json']);
+  const files = readdirSync(dir).filter((n) => /^tasks-2026-11-30\d*\.json$/.test(n) && !TUNED.has(n)).sort();
   const cells = new Map();
   for (const f of files) for (const x of JSON.parse(readFileSync(join(dir, f), 'utf8'))) {
     if (!HEAD_TASKS.includes(x.task) || x.killed || !(x.usage?.costUsd > 0)) continue;
@@ -97,4 +100,10 @@ test('the REPORT per-task table and its opportunity column come from the run fil
   }
   const low = HEAD_TASKS.filter((t) => p[t].opportunity < 34);
   assert.match(report, new RegExp(`Near-zero opportunity: ${low.map((t) => '`' + t + '`').join(', ')}\\.`), 'REPORT names the near-zero tasks');
+});
+
+test('the tuned schema-change rerun is reported apart from the table', () => {
+  const runs = JSON.parse(read('evals/results/tasks-2026-11-300723.json'));
+  const n = `${runs.filter((x) => x.pass).length} of ${runs.length}`;
+  for (const f of ['README.md', 'evals/results/REPORT.md']) assert.match(read(f), new RegExp(`tuned[^.]*${n}`, 'i'), f);
 });

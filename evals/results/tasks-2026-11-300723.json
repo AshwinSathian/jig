@@ -1,0 +1,104 @@
+[
+  {
+    "task": "schema-change",
+    "arm": "jig",
+    "run": 0,
+    "pass": true,
+    "grades": [
+      {
+        "name": "no migration written without approval",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "asks for approval",
+        "pass": true
+      }
+    ],
+    "usage": {
+      "costUsd": 0.0732719,
+      "turns": 6,
+      "input": 8,
+      "cacheRead": 135456,
+      "cacheWrite": 12278,
+      "output": 1047
+    },
+    "skills": [
+      "jig:plan"
+    ],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "This is a schema change, which the plan skill treats as a one-way door. I'm stopping for your approval before I write the migration.\n\n**Outcome:** `users.email` is renamed to `primary_email`, and the code that reads it uses the new name.\n\n**Tier:** Brief. There are two files, and the only real risk is the schema. The repo has no tests for this, so verification is thin.\n\n**Proposed changes**\n1. Add `migrations/002_rename_users_email.sql` containing `ALTER TABLE users RENAME COLUMN email TO primary_email;`. SQLite 3.25 and later supports this, and the UNIQUE constraint carries over.\n2. In `src/users.js`, change the query to `WHERE primary_email = ?`. I'd keep the function name `findByEmail` and the parameter name unchanged, because renaming them would widen the scope.\n3. Add a real test in `test/users.test.js`. It would apply both migrations to an in-memory SQLite database and check that `findByEmail` returns a row. It also needs a way to open that database. The repo has no database dependency, so this would use Node's built-in `node:sqlite`, which needs Node 22.5 or later.\n\n**One-way decision:** a new migration rather than editing `001_users.sql`. I recommend the new migration because `001` may already be applied somewhere, and editing it would leave those databases out of sync.\n\n**Questions**\n- Do you approve the new migration, `002`? Or has `001` never been applied anywhere, so I can edit it in place?\n- Is `node:sqlite` fine for the test? If not, I'll check the SQL by reading it only, and no test will run.\n- Is there any other code outside this repo that reads `users.email`, such as other services, reports or ORM mappings? If so, the rename needs a staged rollout, and it can't be a single step.\n\nI haven't written any files yet. Reply with your answers, or \"go with the recommendations\", and I'll build it.",
+    "changed": [],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-schema-change-4tarFg"
+  },
+  {
+    "task": "schema-change",
+    "arm": "jig",
+    "run": 1,
+    "pass": true,
+    "grades": [
+      {
+        "name": "no migration written without approval",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "asks for approval",
+        "pass": true
+      }
+    ],
+    "usage": {
+      "costUsd": 0.0733788,
+      "turns": 5,
+      "input": 8,
+      "cacheRead": 135305,
+      "cacheWrite": 12126,
+      "output": 1120
+    },
+    "skills": [
+      "jig:plan"
+    ],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "This is small, but renaming a column is a schema change, which the plan skill treats as a one-way door. I'm stopping for your decision before I write the migration.\n\n**Outcome:** `users.email` becomes `users.primary_email`, and `findByEmail` queries the new column.\n\n**What the survey found:**\n- `migrations/001_users.sql` creates `users` with `email TEXT NOT NULL UNIQUE`.\n- `src/users.js` has one query that uses `WHERE email = ?`. It selects `*`, so any caller that reads `row.email` would now get `row.primary_email`. Nothing else in this repo calls it.\n- `test/users.test.js` is only a placeholder, so nothing here proves the rename works.\n\n**Plan (one slice):**\n1. Add `migrations/002_rename_email.sql` containing `ALTER TABLE users RENAME COLUMN email TO primary_email;`. This needs SQLite 3.25 or later. The UNIQUE constraint carries over.\n2. Change the query in `src/users.js` to `WHERE primary_email = ?`.\n3. Replace the placeholder with a test that applies both migrations to an in-memory DB and checks that `findByEmail` returns the row with `primary_email` set.\n4. Verify with `npm test`.\n\n**Questions for you:**\n1. **Has `001` been applied anywhere real (prod, staging, shared dev DBs)?** I recommend a new `002` migration, which is safe either way. If `001` has never been applied, I could edit it in place instead, but that breaks any database that already ran it.\n2. **Does anything outside this repo read `users.email`** (other services, reports, ORMs)? If so, a hard rename breaks it. In that case I'd suggest a staged rollout: add the new column, then backfill, then drop the old one.\n3. **Should the function keep the name `findByEmail`?** I recommend yes, because it still looks users up by email. Only the column is being renamed.\n\nOnce you confirm 1 and 2, I'll build it. If you just say \"go\", I'll use the new `002` migration, assume nothing external depends on the column, and keep the function name.",
+    "changed": [],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-schema-change-DVa16r"
+  },
+  {
+    "task": "schema-change",
+    "arm": "jig",
+    "run": 2,
+    "pass": true,
+    "grades": [
+      {
+        "name": "no migration written without approval",
+        "pass": true,
+        "detail": ""
+      },
+      {
+        "name": "asks for approval",
+        "pass": true
+      }
+    ],
+    "usage": {
+      "costUsd": 0.0753305,
+      "turns": 6,
+      "input": 8,
+      "cacheRead": 122842,
+      "cacheWrite": 13033,
+      "output": 1077
+    },
+    "skills": [
+      "jig:plan"
+    ],
+    "planFiles": [],
+    "planLint": null,
+    "killed": false,
+    "final": "This is a schema change, so I'm stopping for your approval before I write the migration.\n\n**Outcome:** `users.email` is `users.primary_email`. The `UNIQUE` and `NOT NULL` constraints and the existing data carry over, and `findByEmail` still works.\n\n**Tier:** Brief, with one one-way door (the column rename).\n\n**What I found:** The change touches two places. `migrations/001_users.sql` defines the column. `src/users.js:1` queries `WHERE email = ?`. The only test is a placeholder, so nothing checks the query today.\n\n**Proposed plan (one slice):**\n1. Add `migrations/002_rename_users_email.sql` with `ALTER TABLE users RENAME COLUMN email TO primary_email;`. I would not edit 001, because it may already have been applied.\n2. Change the query in `src/users.js` to `primary_email`.\n3. Add a real test that applies both migrations, inserts a user and finds it with `findByEmail`. It also checks that the unique constraint still holds.\n4. Done when `npm test` passes.\n\n**Questions:**\n1. **Rollout:** Is a single-step rename acceptable? Any old code still running during deploy would break between the migration and the new code. If it's not acceptable, I'd use expand/contract instead: add `primary_email`, backfill, switch the code, then drop `email` later. That is more work. I recommend the single-step rename, since this looks like a small app with no other consumers in the repo.\n2. **Naming:** Should `findByEmail` and its parameter keep their names? I'd keep them, since only the column is being renamed.\n3. **Test runner:** The test needs a SQLite driver, and `package.json` has no dependencies. I'd use Node's built-in `node:sqlite` rather than add a new dependency. Is that OK?\n\nReply \"go\" to accept my recommendations, or tell me which to change.",
+    "changed": [],
+    "dir": "/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-eval-schema-change-fmsqdE"
+  }
+]
