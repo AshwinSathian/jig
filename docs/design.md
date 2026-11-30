@@ -33,7 +33,7 @@ Each component exists because of a failure in the review or the owner's research
 | Component | Failure it addresses |
 |---|---|
 | plan skill: separate ambiguity check | Models can't tell underspecified tasks from clear ones (Ambig-SWE); one question at most is too few |
-| Two-layer plan with length budgets | Long plans don't get reviewed; 750 KB wayfarer plan |
+| Two-layer plan with length budgets | Long plans don't get reviewed; 750 KB side-project plan |
 | `jig lint` | Self-graded checklists don't fail |
 | jig-reviewer, plan mode | Self-preference; the author can't review its own plan |
 | jig-reviewer, diff mode | Swallowed errors, duplication, invented packages, scope creep, insecure defaults |

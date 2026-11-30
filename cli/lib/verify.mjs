@@ -1,7 +1,7 @@
 import { spawnSync } from 'node:child_process';
 import { appendFileSync, readFileSync, writeFileSync, existsSync } from 'node:fs';
 import { join, relative } from 'node:path';
-import { loadChecks, snapshot, loosened } from './checks.mjs';
+import { planChecks, briefChecks, snapshot, loosened } from './checks.mjs';
 import { parsePlan, section } from './plan.mjs';
 import { stateDir, showHead, treeId, headSha } from './git.mjs';
 import { plansDir } from './status.mjs';
@@ -18,7 +18,11 @@ function lastLine(s) {
   return pick.trim().slice(0, 200);
 }
 
+// A template placeholder such as `<command>` is never sent to the shell.
+export const isPlaceholder = (cmd) => /^\s*<[^<>]*>\s*$/.test(cmd ?? '');
+
 export function runCheck(root, c) {
+  if (isPlaceholder(c.cmd)) return { id: c.id, slice: c.slice, cmd: c.cmd, pass: false, exit: null, ms: 0, why: `${c.cmd} is a template placeholder; replace it with the real command`, evidence: '' };
   const t0 = Date.now();
   const r = spawnSync(c.cmd, { cwd: root, shell: true, encoding: 'utf8', timeout: (c.timeout_s ?? 60) * 1000, maxBuffer: 32 * 1024 * 1024 });
   const ms = Date.now() - t0;
@@ -38,18 +42,25 @@ export function selectChecks(checks, { slice = null, fast = false, ids = null } 
 }
 
 export function verifyPlan(root, planPath, opts = {}) {
-  const loaded = loadChecks(planPath);
-  if (!loaded.exists) return { error: `no checks.json beside ${relative(root, planPath)}` };
+  const plan = parsePlan(readFileSync(planPath, 'utf8'));
+  const loaded = planChecks(planPath, plan);
+  if (!loaded.exists) {
+    const s = plan.slices.find((x) => x.id === opts.slice);
+    return { error: `no checks.json beside ${relative(root, planPath)}${s ? ` and ${s.id} lists no commands in backticks on its Checks: line` : ', and no slice lists commands in backticks on its Checks: line'}` };
+  }
   if (loaded.error) return { error: `checks.json: ${loaded.error}` };
   const chosen = selectChecks(loaded.data.checks ?? [], opts);
   const results = chosen.map((c) => runCheck(root, c));
-  const plan = relative(root, planPath);
+  const rel = relative(root, planPath);
   const checks = snapshot(loaded.data.checks);
-  const changes = changedChecks(root, plan, relative(root, loaded.path), checks);
+  // A brief plan's checks live in PLAN.md, which the tree id leaves out, so
+  // a loosened command is caught here: against the last logged record, else
+  // the committed PLAN.md.
+  const changes = changedChecks(root, rel, relative(root, loaded.brief ? planPath : loaded.path), checks, loaded.brief ? (text) => briefChecks(parsePlan(text)) : null);
   const logged = Boolean(opts.record && results.length);
   // After the checks: output they write must not make this record stale.
   const tree = workTree(root);
-  const record = { v: 1, t: Date.now(), plan, slice: opts.slice ?? null, fast: Boolean(opts.fast), logged, head: headSha(root, { short: false }), tree, checks, results: results.map(({ id, pass, exit, ms, why }) => ({ id, pass, exit, ms, ...(pass ? {} : { why: why.slice(0, 200) }) })) };
+  const record = { v: 1, t: Date.now(), plan: rel, slice: opts.slice ?? null, fast: Boolean(opts.fast), logged, head: headSha(root, { short: false }), tree, checks, results: results.map(({ id, pass, exit, ms, why }) => ({ id, pass, exit, ms, ...(pass ? {} : { why: why.slice(0, 200) }) })) };
   appendFileSync(join(stateDir(root), 'evidence.jsonl'), JSON.stringify(record) + '\n');
   if (logged) appendLog(planPath, logLine(results, opts.slice, changes));
   return { results, ...changes, tree };
@@ -67,11 +78,12 @@ export function workTree(root) {
 // compare with this plan's last record that wrote a Log line (a plain verify
 // must not absorb a change before a person sees it), or with the committed
 // file when there is none.
-export function changedChecks(root, plan, checksRel, now) {
+export function changedChecks(root, plan, checksRel, now, fromText = null) {
   const prev = evidence(root).filter((r) => r.plan === plan && r.checks && r.logged).pop();
   if (prev) return { changed: loosened(prev.checks, now), changedSince: 'the last record' };
   const head = showHead(root, checksRel);
   if (head === null) return { changed: [], changedSince: null };
+  if (fromText) return { changed: loosened(snapshot(fromText(head)), now), changedSince: 'HEAD' };
   let data;
   try { data = JSON.parse(head); } catch (e) { return { changed: [], changedSince: null, unreadable: `HEAD ${checksRel} is not valid JSON (${e.message}), so changed checks can't be named` }; }
   return { changed: loosened(snapshot(data.checks), now), changedSince: 'HEAD' };

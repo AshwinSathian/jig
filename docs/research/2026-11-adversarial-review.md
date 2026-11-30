@@ -16,9 +16,9 @@ The skill writes the plan, prints a summary and stops. Nothing says how executio
 
 Your own plans show the gap. The ones that succeeded grew sections the template lacks:
 
-- `wayfarer/PLAN-airtight-remediation.md` opens with "0. Where the plan stands (2026-10-15, end of session 10 ...)" and carries a change log, a traceability matrix (audit finding to tasks), an adversarial review log and a measurements appendix "filled during execution".
+- `side-project/PLAN-airtight-remediation.md` opens with "0. Where the plan stands (2026-10-15, end of session 10 ...)" and carries a change log, a traceability matrix (audit finding to tasks), an adversarial review log and a measurements appendix "filled during execution".
 - `weir/PLAN-weir.md` records release state in its Status line and added "v1.1: Hardening after the adversarial review".
-- `wayfarer` and `humanize-writing-skill` use a `LOCKED vN` status with rules for post-lock changes. `brnr` uses a Decision Log.
+- `side-project` and `humanize-writing-skill` use a `LOCKED vN` status with rules for post-lock changes. `brnr` uses a Decision Log.
 
 The template's only status is `PROPOSED` (or `OPEN FOR REVIEW`). `booklet/PLAN-product-roadmap.md` still says `OPEN FOR REVIEW` with 21 of 79 boxes ticked — a month after work started.
 
@@ -58,7 +58,7 @@ What v2 needs: size by what has to be checked (how many independently verifiable
 
 ## 5. The template is long, and long plans don't get reviewed
 
-There is no size budget. `wayfarer/PLAN-airtight-remediation.md` is 750,845 bytes and 1,651 lines, with 72 lines over 2,000 characters; `wayfarer/PLAN-design.md` is 293 KB. At about four bytes a token, the airtight plan is roughly 190k tokens, so a resuming agent can't even read it whole in a normal context — never mind a person reviewing it.
+There is no size budget. `side-project/PLAN-airtight-remediation.md` is 750,845 bytes and 1,651 lines, with 72 lines over 2,000 characters; `side-project/PLAN-design.md` is 293 KB. At about four bytes a token, the airtight plan is roughly 190k tokens, so a resuming agent can't even read it whole in a normal context — never mind a person reviewing it.
 
 The practitioner literature has turned against heavy plans. Böckeler tested Kiro, spec-kit and Tessl and found the markdown "very verbose and tedious to review"; Kiro turned a small bug into 4 user stories and 16 acceptance criteria (martinfowler.com, 15 Oct 2025). Thoughtworks Radar Vol. 35 keeps spec-driven development at Assess. Dex Horthy's March 2026 retraction of his own research-plan-implement method reportedly says a 1,000-line plan produces about 1,000 lines of code and saves no review effort, and moves the reviewed artifact to a short design discussion plus a signatures-only outline. That source was seen only in secondary summaries, so treat the details as reported.
 
@@ -103,7 +103,7 @@ These are bugs, independent of the design questions above.
 - **`allowed-tools: Read Bash Glob Grep` doesn't do what it looks like.** Per the current docs it pre-approves those tools for the invoking turn and restricts nothing. Bare `Bash` pre-approves every shell command for that turn, including destructive ones, which is broader than a planning skill needs. It also leaves out `Write` — which Step 4 requires — so writing the plan prompts anyway. Scope it to the commands the skill runs, for example `Bash(git log:*)`.
 - **No `name` field.** Claude Code falls back to the directory name. The Agent Skills spec (agentskills.io) requires `name`, so the skill is not portable as written.
 - **`ultrathink` plus `effort: high` conflict.** The current model-config docs say `ultrathink` raises the turn to `xhigh` in the terminal, VS Code and the desktop app, so the frontmatter's `high` is overridden on those surfaces. Pick one.
-- **Plans go to the project root.** Your later projects moved them to `docs/PLAN.md`. The root fills up (wayfarer has three PLAN files there, booklet five).
+- **Plans go to the project root.** Your later projects moved them to `docs/PLAN.md`. The root fills up (side-project has three PLAN files there, booklet five).
 - **Examples invent facts.** "Enterprise deal #4312", "@eng-lead", "MIT license, actively maintained" and the "Finance users export data manually" background are made up. A model calibrating on them learns to fill Background with plausible invention, which your no-slop rule forbids.
 - **The Epic template uses emoji section headers and on-call, alerting and "3 months from now" prompts.** For a solo developer running agents these produce boilerplate.
 

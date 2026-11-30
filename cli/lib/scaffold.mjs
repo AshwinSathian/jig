@@ -44,6 +44,10 @@ ${sliceBody}
 `;
 }
 
+// Every `<...>` the templates write, so lint can tell an unfilled template
+// (J25) from prose that happens to use angle brackets.
+export const PLACEHOLDERS = [...new Set(TIERS.flatMap((tier) => [...planTemplate({ title: 'T', tier, baseline: 'b', date: 'd' }).matchAll(/<[^<>\n]+>/g)].map((m) => m[0])))];
+
 export function checksTemplate() {
   return JSON.stringify({ version: 1, checks: [{ id: 'C1', slice: 'S1', kind: 'acceptance', cmd: '<command>', expect: { exit: 0 }, timeout_s: 60, fast: true, protects: [] }] }, null, 2) + '\n';
 }
