@@ -9,6 +9,21 @@ export function checksPathFor(planPath) {
   return join(dirname(planPath), 'checks.json');
 }
 
+// A brief plan has no checks.json: its slices' backticked `Checks:` commands
+// are its checks, numbered S1.1, S1.2 in the order written. Only `jig verify`
+// runs them, never a hook (they come from the repo, as checks.json does).
+export function briefChecks(plan) {
+  return plan.slices.flatMap((s) => (s.id && s.fields.checks ? [...s.fields.checks.value.matchAll(/`([^`]+)`/g)].map((m, i) => ({ id: `${s.id}.${i + 1}`, slice: s.id, kind: 'acceptance', cmd: m[1].trim(), timeout_s: 120 })) : []));
+}
+
+// checks.json when there is one, else the brief commands. `brief` says which.
+export function planChecks(planPath, plan) {
+  const loaded = loadChecks(planPath);
+  if (loaded.exists || !plan) return { ...loaded, brief: false };
+  const checks = briefChecks(plan);
+  return { path: loaded.path, exists: checks.length > 0, data: { version: 1, checks }, error: null, brief: true };
+}
+
 export function loadChecks(planPath) {
   const p = checksPathFor(planPath);
   if (!existsSync(p)) return { path: p, exists: false, data: null, error: null };

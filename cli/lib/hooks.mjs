@@ -5,9 +5,11 @@
 // - append short context, and don't repeat it
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, lstatSync, readlinkSync, appendFileSync, realpathSync } from 'node:fs';
 import { join, relative, isAbsolute, dirname, basename } from 'node:path';
-import { repoRoot, stateDir, headSha } from './git.mjs';
+import { createHash } from 'node:crypto';
+import { Buffer } from 'node:buffer';
+import { repoRoot, stateDir, headSha, git } from './git.mjs';
 import { activePlans, doingSlice, sliceTouch, statusSummary, plansDir } from './status.mjs';
-import { loadChecks, validateChecks, snapshot, loosened, applyEdit } from './checks.mjs';
+import { loadChecks, planChecks, briefChecks, validateChecks, snapshot, loosened, applyEdit } from './checks.mjs';
 import { evidence, workTree, readJsonl } from './verify.mjs';
 import { parsePlan, logEntries } from './plan.mjs';
 
@@ -108,6 +110,14 @@ function sameFile(a, b) {
     const x = statSync(a); const y = statSync(b);
     return x.ino === y.ino && x.dev === y.dev;
   } catch { return a === b; } // a file that doesn't exist yet: compare paths
+}
+
+// A checks.json that may not exist yet: same resolved directory, file name
+// compared without case (macOS and Windows ignore it).
+function sameChecksPath(a, b) {
+  if (basename(a).toLowerCase() !== basename(b).toLowerCase()) return false;
+  const real = (d) => { try { return realpathSync(d).toLowerCase(); } catch { return d.toLowerCase(); } };
+  return real(dirname(a)) === real(dirname(b));
 }
 
 // Rule files: what the agent and the reviewers are told. The Claude Code
@@ -234,7 +244,7 @@ function guardEdit(input) {
 
   const plans = activePlans(root);
   if (!plans.length) return null;
-  for (const { path } of plans) {
+  for (const { path, plan } of plans) {
     const checks = loadChecks(path);
     // Fail closed on the one guard that protects files: if checks.json can't
     // be read or validated, we can't tell whether this file is protected.
@@ -257,6 +267,17 @@ function guardEdit(input) {
               ? `jig: this edit to ${rel} can't be applied to the current file, so jig can't tell whether it changes the plan's status. Re-read the file and retry, or approve if the edit is right.`
               : `jig: this edit sets ${rel} to Status: ${to ?? '(none)'}, which takes it out of the checks freeze and the slice hooks. Changing a plan's status is the owner's call.`);
       }
+      // A brief plan's checks are its slices' Checks commands: the same
+      // freeze as checks.json.
+      if (!checks.exists && briefChecks(parsePlan(readFileSync(path, 'utf8'))).length) {
+        const loose = loosened(snapshot(briefChecks(parsePlan(readFileSync(path, 'utf8')))), snapshot(briefChecks(parsePlan(after))));
+        if (loose.length) return ask('freeze', `jig: this edit to ${rel} loosens ${loose.map((l) => `${l.id} (${l.why})`).join('; ')}. The plan is approved, so its Checks commands are frozen: add commands freely, but changing or removing one needs the owner's yes and a Log line.`);
+      }
+    }
+    // A new checks.json beside a brief plan would replace its frozen Checks
+    // commands without either freeze seeing it.
+    if (!checks.exists && sameChecksPath(abs, checks.path) && briefChecks(plan).length) {
+      return ask('freeze', `jig: creating ${relative(root, checks.path)} replaces the Checks commands in ${relative(root, path)}, which are frozen while the plan is approved. Changing a plan's checks is the owner's call; log it in the plan.`);
     }
     if (checks.exists && sameFile(abs, checks.path)) {
       const why = frozenChange(checks, input);
@@ -293,18 +314,104 @@ function guardEdit(input) {
 // install`), and npm's own spellings count (`in`, `isntall`). `first`: a
 // runner (npx, dlx, exec) that fetches only its first argument.
 const NPM_VERB = String.raw`(?:i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|add)`;
+// The subcommand that makes each tool a fetching runner.
+const RUNNER_VERBS = { npm: ['exec', 'x'], bun: ['x'], pnpm: ['dlx'], yarn: ['dlx'] };
+// `npm init <x>` and `<tool> create <x>` fetch and run create-<x>.
+const CREATE_VERBS = { npm: ['init', 'create', 'innit'], pnpm: ['create'], yarn: ['create'], bun: ['create'] };
 const INSTALLERS = [
-  { re: new RegExp(String.raw`\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+${NPM_VERB}\b(.*)`), eco: 'npm' },
+  { re: new RegExp(String.raw`\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+${NPM_VERB}\b(.*)`), eco: 'npm', tool: 'install' },
   { re: /\b(bun)\s+a\b(.*)/, eco: 'npm' },
-  { re: /\b(?:npx|pnpx|bunx|uvx)\b(.*)/, eco: 'npm', first: true },
-  { re: /\b(?:npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+(?:exec|x|dlx)\b(.*)/, eco: 'npm', first: true },
+  { re: /\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+(?:init|innit|create)\b(.*)/, eco: 'npm', first: true, tool: CREATE_VERBS },
+  { re: /\b(npx|bunx|pnpx)\b(.*)/, eco: 'npm', first: true },
+  // Only the runners that fetch: `pnpm exec` and `yarn exec` run local bins.
+  { re: /\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+(?:exec|x|dlx)\b(.*)/, eco: 'npm', first: true, tool: RUNNER_VERBS },
+  { re: /\b(?:uvx|uv\s+tool\s+run|pipx\s+run)\b(.*)/, eco: 'pypi', first: true },
   { re: /\b(?:pip[\d.]*|python[\d.]*\s+-m\s+pip|uv\s+pip|uv\s+tool|pipx)\b(?:\s+\S+)*?\s+install\b(.*)/, eco: 'pypi' },
   { re: /\b(?:uv|poetry)\s+add\b(.*)/, eco: 'pypi' },
   { re: /\bcargo\s+(?:add|install)\b(.*)/, eco: 'crates' },
   { re: /\bgo\s+(?:get|install)\b(.*)/, eco: 'go' },
   { re: /\bgem\s+install\b(.*)/, eco: 'rubygems' },
   { re: /\bcomposer\s+(?:global\s+)?require\b(.*)/, eco: 'packagist' },
+  { re: /\bbrew\s+(?:install|reinstall)\b(.*)/, eco: 'brew' },
+  { re: /\b(?:conda|mamba|micromamba)\s+install\b(.*)/, eco: 'conda' },
+  { re: /\bdeno\s+(?:add|install)\b(.*)/, eco: 'deno' },
+  { re: /\bdotnet\s+add\s+(?:\S+\s+)?package\b(.*)/, eco: 'nuget' },
 ];
+
+// npm-family subcommands that install nothing. Once one of these (or `--`)
+// comes before the install verb, the verb is an argument: `npm test -- -t x`,
+// `npm run build -- --filter add`. An unknown word keeps the scan, so a miss
+// still asks.
+const NOT_INSTALL = new Set(['run', 'run-script', 'rum', 'urn', 'test', 'tst', 't', 'start', 'stop', 'restart', 'why', 'explain', 'ls', 'list', 'll', 'la', 'view', 'info', 'show', 'outdated', 'audit', 'publish', 'pack', 'version', 'config', 'cache', 'help', 'search', 'doctor', 'prune', 'dedupe', 'fund', 'remove', 'rm', 'uninstall', 'un', 'unlink', 'bin', 'root', 'prefix', 'docs', 'repo', 'pkg', 'query']);
+
+// The tool's subcommand: its first word that isn't a flag or a known flag's
+// value. null when an unknown flag comes first (it could take a value, so the
+// subcommand can't be told) and the old scan stands.
+function subcommand(words, takes) {
+  for (let i = 0; i < words.length; i++) {
+    const w = words[i];
+    if (takes.includes(w)) { i++; continue; }
+    if (w.startsWith('-')) { if (w.includes('=') || ['-g', '--global', '-D', '-E', '-S', '-O', '-W', '--save-dev'].includes(w)) continue; return null; }
+    return w;
+  }
+  return null;
+}
+// Whether this occurrence of a tool can be what the installer entry means:
+// for installs, unless its subcommand installs nothing; for runners, only
+// when its subcommand is that tool's fetching runner verb.
+function toolMatches(kind, tool, words) {
+  const sub = subcommand(words, TAKES_VALUE[tool] ?? []);
+  if (kind === 'install') return sub === null || !NOT_INSTALL.has(sub);
+  return sub === null || kind[tool].includes(sub);
+}
+
+// Commands that only print or search their arguments. A command made only of
+// these, with no command substitution, can mention an install without
+// running one: `grep -rn "pip install" .`, `git commit -m "npm i x"`. An
+// allowlist on purpose (each denylist of shell features was bypassed): any
+// other word, including a shell, xargs or eval after a pipe, keeps the scan.
+const INERT = new Set(['grep', 'egrep', 'fgrep', 'rg', 'echo', 'printf', 'cat', 'head', 'tail', 'wc', 'ls']);
+const INERT_GIT = new Set(['commit', 'log', 'grep', 'show', 'diff', 'status']);
+const GIT_FLAG = /^(?:-(?:[mnaiqsFlwcE]+|\d+)|--(?:message|grep|oneline|stat|all|format|pretty|since|until|author|no-edit|amend|name-only|name-status|max-count|quiet|signoff|fixed-strings|ignore-case|line-number|count|files-with-matches|word-regexp|extended-regexp|short|porcelain|cached|staged)(?:=.*)?)$/;
+export function inertCommand(cmd) {
+  if (/\$\(|`|<\(|>\(/.test(cmd)) return false;
+  if (/\$'/.test(cmd)) return false; // ANSI-C quoting: escapes jig doesn't decode
+  return shellSegments(cmd).every((seg) => {
+    // Quotes and backslashes removed, as the shell would: `""-O`, `\-O` and
+    // `'-'O` are all -O.
+    const w = seg.split(/\s+/).map((t) => t.replace(/['"\\]/g, ''));
+    // Options that start a program: git grep's pager, rg's preprocessor and
+    // hostname helper.
+    // git takes abbreviated and grouped options (`--open-f`, `-nO`), so its
+    // flags come from an allowlist too: anything else keeps the scan.
+    // git and rg take options that start programs, so their segments must
+    // be plain: outside simple quoted strings (no $ or backslash anywhere),
+    // only a conservative character set. Anything else (expansion, escapes,
+    // globs, unbalanced quotes) keeps the install scan. An allowlist: three
+    // reviews in a row found a new character the denylist missed.
+    if ((w[0] === 'git' || w[0] === 'rg') && (/[$\\`]/.test(seg) || !/^[\w\s.,:/@%+=-]*$/.test(seg.replace(/'[^']*'|"[^"]*"/g, '')))) return false;
+    if (w[0] === 'git') return INERT_GIT.has(w[1]) && w.slice(2).every((t) => !t.startsWith('-') || GIT_FLAG.test(t));
+    if (w[0] === 'rg' && w.some((t) => /^--(?:pre|hostname-bin)/.test(t))) return false;
+    return INERT.has(w[0]);
+  });
+}
+
+// `npx tsc` runs the repo's own node_modules/.bin/tsc and fetches nothing.
+// Only a bare name with no flag before it (bar --no-install, which never
+// fetches), in a command that doesn't cd elsewhere, found from cwd up to the
+// repo root.
+function localBin(name, cwd, root) {
+  if (!cwd || !/^[a-z0-9][\w.-]*$/i.test(name)) return false;
+  // npm exec looks in one place: node_modules/.bin under the nearest
+  // directory with a package.json or node_modules (its local prefix).
+  for (let d = cwd; ; d = dirname(d)) {
+    if (existsSync(join(d, 'package.json')) || existsSync(join(d, 'node_modules'))) {
+      try { const st = lstatSync(join(d, 'node_modules', '.bin', name)); return st.isFile() || st.isSymbolicLink(); } catch { return false; }
+    }
+    if (d === root || dirname(d) === d || (root && !d.startsWith(root))) return false;
+  }
+}
+const NO_FETCH = new Set(['--no-install', '--no']);
 
 // Package names an install command would add. Lockfile installs (`npm ci`,
 // bare `npm install`, `pip install -r req.txt`, `pip install -e .`) add none.
@@ -316,59 +423,118 @@ const INSTALLERS = [
 // Every install that names a package asks (2.4.6): the declared-install skip
 // of 2.4.3 to 2.4.5 was bypassed in every security review, so it's gone.
 const TAKES_VALUE = {
-  npm: ['-w', '--workspace', '--prefix', '--registry'],
+  npm: ['-w', '--workspace', '--prefix', '--registry', '--cache'],
   pnpm: ['-F', '--filter', '-C', '--dir', '--registry'],
   yarn: ['--cwd', '--registry'],
   bun: ['--cwd', '--registry'],
-  pypi: ['-r', '--requirement', '-c', '--constraint', '-e', '--editable', '--prefix', '-i', '--index-url'],
+  pypi: ['-r', '--requirement', '-c', '--constraint', '-e', '--editable', '--prefix', '-i', '--index-url', '-t', '--target'],
+  crates: ['--path', '--root', '--git', '--branch', '--tag', '--rev'],
+  conda: ['-c', '--channel', '-n', '--name', '-p', '--prefix'],
+  nuget: ['-v', '--version', '-s', '--source', '-f', '--framework'],
 };
-export function installedPackages(command) {
+export function installedPackages(command, { cwd = null, root = null, depth = 0 } = {}) {
+  // Each shell operator in a quoted payload recurses once; a command with
+  // more than this many can't be judged, so it asks.
+  // Work grows with the number of installer words, so past a bound the
+  // command asks instead of being parsed (a hook that times out fails open).
+  if (depth > 64 || command.length > 100_000 || (command.match(/\b(?:npm|pnpm|yarn|bun|bunx|npx|pnpx|uvx|pip[\d.]*|uv|pipx|poetry|cargo|go|gem|composer|brew|conda|mamba|micromamba|deno|dotnet)\b/g) ?? []).length > 64) return [{ eco: 'shell', name: '(a command too long to judge)' }];
+  if (inertCommand(command)) return [];
+  // The local-bin skip holds only when nothing in the command can change
+  // directory first: every segment starts with an allowlisted word (no cd,
+  // subshell, env -C or nested shell) and there's no command substitution.
+  const LOCAL_OK = new Set([...INERT, 'npx', 'bunx', 'npm', 'pnpm', 'yarn', 'node']);
+  const moves = /\$\(|`|<\(|>\(/.test(command) || shellSegments(command).some((seg) => !LOCAL_OK.has(seg.split(/\s+/)[0]) || /\s-C\b|--prefix|\bcd\b|\bpushd\b/.test(seg));
   const found = [];
+  // Each line is judged on its own, including the lines of a quoted
+  // multi-line payload (`bash -c 'echo hi<newline>npm i x'`). A heredoc body
+  // is skipped only when `cat` or `tee` reads it (`git commit -m "$(cat
+  // <<'EOF' ...)"`); a body fed to a shell or interpreter is read.
   for (const seg of shellSegments(command)) {
-    const line = seg.replace(/\\\n/g, ' ').split('\n')[0];
-    for (const { re, eco, first } of INSTALLERS) {
-      const m = line.match(re);
-      if (!m) continue;
-      const rest = m[m.length - 1] ?? '';
-      const takes = TAKES_VALUE[eco === 'npm' ? m[1] : eco] ?? [];
-      const toks = rest.trim().split(/\s+/).filter(Boolean);
-      for (let i = 0; i < toks.length; i++) {
-        const t = toks[i];
-        if (takes.includes(t)) { i++; continue; }
-        if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
-        if (t.startsWith('-')) continue;
-        if (t === '.' || t.startsWith('./') || t.startsWith('/') || t.startsWith('$')) continue;
-        found.push({ eco, name: t.replace(/^['"]|['"]$/g, '') });
-        if (first) break;
+    let skipUntil = null;
+    for (const line of seg.replace(/\\\n/g, ' ').split('\n')) {
+      if (skipUntil !== null) { if (line.trim() === skipUntil) skipUntil = null; continue; }
+      const h = line.match(HEREDOC);
+      if (h && HEREDOC_READER.test(line.slice(0, h.index))) skipUntil = h[2];
+      for (const { re, eco, first, tool } of INSTALLERS) {
+        let m = line.match(re);
+        // Each npm/pnpm/yarn/bun in the line is judged on its own, so
+        // `bash -c "npm test && npm i x"` can't hide the second behind the first.
+        if (tool) {
+          m = null;
+          for (const at of line.matchAll(/\b(?:npm|pnpm|yarn|bun)\b/g)) {
+            const here = line.slice(at.index).match(re);
+            if (here && here.index === 0 && toolMatches(tool, at[0], line.slice(at.index + at[0].length).trim().split(/\s+/))) { m = here; break; }
+          }
+        }
+        if (!m) continue;
+        const rest = m[m.length - 1] ?? '';
+        const runner = first && eco === 'npm' ? m[1] ?? 'npm' : null;
+        const takes = TAKES_VALUE[eco === 'npm' && m[1] ? m[1] : eco] ?? [];
+        const toks = rest.trim().split(/\s+/).filter(Boolean);
+        let flagged = false;
+        for (let i = 0; i < toks.length; i++) {
+          const t = toks[i];
+          // Only npm documents --no / --no-install as "never fetch".
+          if (runner && ['npx', 'npm'].includes(runner) && NO_FETCH.has(t) && !toks.slice(i + 1).some((x) => x === '--yes' || x === '-y')) break;
+          if (takes.includes(t)) { i++; flagged = true; continue; }
+          if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
+          if (t.startsWith('-')) { flagged = true; continue; }
+          // A shell operator inside a quoted payload ends this command; the rest
+          // is judged as a command line of its own.
+          if ([';', '&&', '||', '|', '&'].includes(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
+          if (t.startsWith('$(')) continue; // the substitution's own words follow
+          if (t === '.' || t.startsWith('./') || t.startsWith('/')) continue;
+          // A name in a variable can't be checked, so it asks as written.
+          const name = t.replace(/^['"(`]+|['")`;]+$/g, '');
+          if (!name) continue;
+          if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
+          found.push({ eco, name });
+          // `a;` ends the command too: judge what follows on its own.
+          if (/(?:;|&&|\|\|)['"]?$/.test(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
+          if (first) break;
+        }
       }
-    }
   }
-  return found;
+  }
+  const seen = new Set();
+  return found.filter((p) => { const k = `${p.eco}\0${p.name}`; if (seen.has(k)) return false; seen.add(k); return true; });
 }
 
 // A command split at unquoted ;, &&, ||, | and newlines. A heredoc body
 // stays with the segment that opened it, so its lines aren't commands.
-export function shellSegments(cmd) {
+// A heredoc opener. Not after a word character or `)`: `$((1<<2))` is a shift.
+// Who may read a heredoc body without running it: cat, tee, and the
+// message of git commit or gh pr/issue (an allowlist; a shell, node or
+// python reading the body is judged on it).
+const HEREDOC_READER = /(?:\b(?:cat|tee)\b|^\s*git\s+commit\b|^\s*gh\s+(?:pr|issue)\s+\S+)[^<|;&]*$/;
+const HEREDOC = /(?<![\w)$])<<-?\s*(['"]?)([\w.-]+)\1/;
+
+export function shellSegments(cmd, { bodies = true } = {}) {
   const out = [];
-  let cur = ''; let q = null;
+  let cur = ''; let q = null; let hd = -1;
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
+    // Where an unquoted `<<` starts: a quoted "<<EOF" opens no heredoc.
+    if (!q && c === '<' && cmd[i + 1] === '<' && hd === -1 && !/[\w)$]$/.test(cur)) hd = cur.length;
     if (q) { cur += c; if (c === '\\' && q === '"' && i + 1 < cmd.length) cur += cmd[++i]; else if (c === q) q = null; continue; }
     if (c === "'" || c === '"') { q = c; cur += c; continue; }
     if (c === '\\' && i + 1 < cmd.length) { cur += c + cmd[++i]; continue; }
     const two = cmd.slice(i, i + 2);
     if (c === '\n') {
-      const h = cur.match(/<<-?\s*(['"]?)([\w.-]+)\1/);
+      const h = hd === -1 ? null : cur.slice(hd).match(/^<<-?\s*(['"]?)([\w.-]+)\1/);
       if (h) {
         const rest = cmd.slice(i + 1);
         const end = rest.search(new RegExp(`^\\s*${h[2].replace(/[.-]/g, '\\$&')}\\s*$`, 'm'));
         const body = end === -1 ? rest : rest.slice(0, end);
-        cur += `\n${body}`;
+        if (bodies) cur += `\n${body}`;
         i += body.length + (end === -1 ? 0 : (rest.slice(end).match(/^.*$/m)?.[0].length ?? 0));
       }
-      out.push(cur); cur = ''; continue;
+      out.push(cur); cur = ''; hd = -1; continue;
     }
-    if (c === ';' || two === '&&' || two === '||' || c === '|') { if (two === '&&' || two === '||') i++; out.push(cur); cur = ''; continue; }
+    // A lone `&` (background) and `|&` end a segment too; `2>&1`, `&>` and
+    // `>&` are redirections.
+    const amp = c === '&' && two !== '&&' && two !== '&>' && cmd[i - 1] !== '>' && cmd[i - 1] !== '&';
+    if (c === ';' || two === '&&' || two === '||' || two === '|&' || c === '|' || amp) { if (two === '&&' || two === '||' || two === '|&') i++; out.push(cur); cur = ''; hd = -1; continue; }
     cur += c;
   }
   out.push(cur);
@@ -419,10 +585,10 @@ function commitMessage(seg, cwd) {
 function commitGate(input, root, seg) {
   const plans = activePlans(root);
   const reviewRecs = readJsonl(root, 'reviews.jsonl');
-  const used = plans.some(({ path }) => loadChecks(path).exists) || reviewRecs.length > 0;
+  const used = plans.some(({ path, plan }) => planChecks(path, plan).exists) || reviewRecs.length > 0;
   // A Blocked slice may commit its work in progress, but only when every
   // plan being built is blocked: one blocked plan doesn't excuse another.
-  const building = plans.filter(({ path, plan }) => doingSlice(plan) && loadChecks(path).exists);
+  const building = plans.filter(({ path, plan }) => doingSlice(plan) && planChecks(path, plan).exists);
   if (!used || (building.length && building.every(({ plan }) => blockedReason(plan)))) return null;
   const msg = commitMessage(seg, input.cwd ?? root);
   if (msg?.none) return null;
@@ -452,13 +618,15 @@ export function preBash(input) {
   const cmd = input.tool_input?.command ?? '';
   const root = rootOf(input);
   if (activePlans(root).length) keepStartTree(root, sessionState(root, input));
-  const pkgs = installedPackages(cmd);
+  // Fail closed: if the parser throws, the command still asks.
+  let pkgs;
+  try { pkgs = installedPackages(cmd, { cwd: input.cwd ?? root, root }); } catch (e) { pkgs = [{ eco: 'shell', name: `(jig could not parse this command: ${e.message})` }]; }
   if (!pkgs.length) {
     const seg = commitSegment(cmd);
     return seg ? commitGate(input, root, seg) : null;
   }
   const names = pkgs.map((p) => `${p.name} (${p.eco})`).join(', ');
-  return ask('install', `jig: this adds ${names}. A new dependency is a one-way door: check that the name is the real package (hallucinated names get registered by attackers), its age and downloads, and record it in the plan's Decisions.`);
+  return ask('install', `jig: this adds ${names}. A new dependency is a one-way door: check that the name is the real package (hallucinated names get registered by attackers), its age and downloads${activePlans(root).length ? ", and record it in the plan's Decisions" : ''}.`);
 }
 
 // The reason when a plan's last Log entry is `Blocked: <reason>`: the
@@ -491,8 +659,10 @@ export function stop(input) {
 
 function stopChecks(root, st, plans) {
   if (!plans.length) return null;
-  // Only when a checks.json exists; brief plans state checks as commands.
-  const withChecks = plans.map(({ path, plan }) => ({ path, slice: doingSlice(plan), checks: loadChecks(path) })).filter((x) => x.checks.exists && Array.isArray(x.checks.data?.checks));
+  // checks.json, or a brief plan's backticked Checks commands.
+  // A brief slice with no backticked commands isn't held to anything (no
+  // verify could clear it).
+  const withChecks = plans.map(({ path, plan }) => ({ path, slice: doingSlice(plan), checks: planChecks(path, plan) })).filter((x) => x.checks.exists && Array.isArray(x.checks.data?.checks) && (!x.checks.brief || x.checks.data.checks.some((c) => c.slice === x.slice.id)));
   if (!withChecks.length) return null;
   const sliceChecks = withChecks.flatMap((x) => x.checks.data.checks.filter((c) => c.slice === x.slice.id));
   const cmd = sliceChecks.some((c) => c.fast === true) ? 'jig verify --fast --record' : 'jig verify --record';
@@ -507,7 +677,8 @@ function stopChecks(root, st, plans) {
   // ponytail: parses all of evidence.jsonl (about 6 KB a record for a 36-check plan); trim old records or keep a running count if Stop gets slow.
   const mine = evidence(root).filter((r) => rels.has(r.plan));
   const ev = mine[mine.length - 1] ?? null;
-  const run = `Run \`${cmd}\` for the slice in progress and report its result before finishing. If a check cannot run here, say which one and why.`;
+  const files = uncommitted(root);
+  const run = `${files ? `Uncommitted now: ${files}. ` : ''}Run \`${cmd}\` for the slice in progress and report its result before finishing. If a check cannot run here, say which one and why.`;
   // Evidence that ran no checks proves nothing.
   if (!ev || !(ev.results ?? []).length) return block('tree', `jig: files changed and no \`jig verify\` has run a check. ${run}`);
   if (tree && !ev.tree) return block('tree', `jig: the last \`jig verify\` has no tree id (it was recorded before jig 2.1), so it can't show which files it checked. ${run}`);
@@ -531,6 +702,31 @@ function stopChecks(root, st, plans) {
   st.data.blockedRecords = [...blocked].slice(-50);
   st.save();
   return block('rounds', reasons.join(' '));
+}
+
+// Up to five paths that differ from the index, so a block says what it is
+// about. Hashed here, as treeId does, because git status can run a repo's
+// clean filters. The fingerprint can't be diffed, so this is "uncommitted
+// now", not "changed since the verify".
+function uncommitted(root) {
+  const staged = git(root, ['ls-files', '-z', '-s']);
+  const others = git(root, ['ls-files', '-z', '--others', '--exclude-standard']);
+  if (staged === null || others === null) return '';
+  const paths = others.split('\0').filter(Boolean);
+  for (const e of staged.split('\0').filter(Boolean)) {
+    const m = e.match(/^(\d+) ([0-9a-f]+) \d\t(.*)$/s);
+    if (!m || m[1] === '160000') continue;
+    let bytes;
+    try { const st = lstatSync(join(root, m[3])); bytes = st.isSymbolicLink() ? Buffer.from(readlinkSync(join(root, m[3]))) : readFileSync(join(root, m[3])); } catch { paths.push(m[3]); continue; }
+    const sha = createHash(m[2].length === 64 ? 'sha256' : 'sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
+    if (sha !== m[2]) paths.push(m[3]);
+  }
+  // Staged changes too: the index against HEAD (diff-index --cached reads no
+  // working-tree file, so runs no filter).
+  const cached = git(root, ['diff-index', '--cached', '--name-only', '-z', 'HEAD']);
+  for (const p of (cached ?? '').split('\0').filter(Boolean)) if (!paths.includes(p)) paths.push(p);
+  const shown = paths.filter((p) => !p.endsWith('/PLAN.md'));
+  return shown.length ? shown.slice(0, 5).join(', ') + (shown.length > 5 ? ` and ${shown.length - 5} more` : '') : '';
 }
 
 function roundsReason(plan, rounds) {

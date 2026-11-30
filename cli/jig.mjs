@@ -4,11 +4,11 @@ import { relative, join, isAbsolute } from 'node:path';
 import { statSync, readdirSync, existsSync, readFileSync } from 'node:fs';
 import { lintFile } from './lib/lint.mjs';
 import { newPlan } from './lib/scaffold.mjs';
-import { statusSummary, findPlans, activePlans, doingSlice, plansDir } from './lib/status.mjs';
+import { statusSummary, draftSummary, findPlans, activePlans, doingSlice, plansDir } from './lib/status.mjs';
 import { verifyPlan, changedNote, trailer } from './lib/verify.mjs';
 import { repoRoot } from './lib/git.mjs';
 
-const VERSION = '2.5.0';
+const VERSION = '2.6.0';
 const HELP = `jig ${VERSION}
 
 Usage:
@@ -52,13 +52,27 @@ function expand(p, depth = 0) {
 }
 
 const BOOL = new Set(['json', 'fast', 'record', 'help', 'no-paths', 'ack', 'blind', 'propose']);
+// The flags each command reads; anything else is a typo the user should hear about.
+const FLAGS = {
+  new: ['tier', 'title', 'dir'], lint: ['json', 'no-paths'], status: [], verify: ['plan', 'slice', 'fast', 'check', 'record'],
+  doctor: ['json', 'ack'], review: ['base', 'pr', 'json', 'blind', 'record', 'outcome', 'propose', 'file', 'note'], observe: [], hook: [],
+};
+const VALUED = { new: ['tier', 'title', 'dir'], verify: ['plan', 'slice', 'check'], review: ['base', 'pr', 'outcome', 'file', 'note'] };
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
   // boolean flags must not swallow the next positional
   const { pos, flags } = parseArgs(rest.flatMap((a) => (BOOL.has(a.replace(/^--/, '')) && a.startsWith('--') ? [a + '=true'] : [a])));
   const cwd = process.cwd();
-  const root = repoRoot(cwd) ?? cwd;
+  const inGit = repoRoot(cwd);
+  const root = inGit ?? cwd;
+  if (FLAGS[cmd]) {
+    const bad = Object.keys(flags).filter((k) => !FLAGS[cmd].includes(k));
+    if (bad.length) { console.error(`jig ${cmd}: unknown flag --${bad[0]} (accepts: ${FLAGS[cmd].map((f) => `--${f}`).join(' ') || 'no flags'})`); return 2; }
+    const empty = (VALUED[cmd] ?? []).find((k) => flags[k] === true || flags[k] === 'true' && !BOOL.has(k));
+    if (empty && !(cmd === 'review' && empty === 'outcome')) { console.error(`jig ${cmd}: --${empty} needs a value`); return 2; }
+    if (!inGit && ['review', 'observe'].includes(cmd)) { console.error(`jig ${cmd}: not a git repository (run it inside one)`); return 2; }
+  }
 
   switch (cmd) {
     case undefined:
@@ -68,6 +82,7 @@ async function main() {
       console.log(HELP);
       return 0;
     case '--version':
+    case '-v':
       console.log(VERSION);
       return 0;
 
@@ -99,6 +114,7 @@ async function main() {
       const lines = statusSummary(root, { max: 10 });
       console.log(`Plans live in ${plansDir(root)}/ (set "plansDir" in .jig.json to change).`);
       console.log(lines.length ? lines.join('\n') : 'No approved or in-progress plans.');
+      for (const d of draftSummary(root)) console.log(d);
       return 0;
     }
 
@@ -128,6 +144,7 @@ async function main() {
 
     case 'doctor': {
       const { doctor } = await import('./lib/doctor.mjs');
+      if (!inGit && flags.json !== 'true') console.log('note   not a git repository: jig keeps its evidence in .git, and the hooks compare git working trees. Run `git init` first.');
       return doctor(root, { json: flags.json === 'true', ack: flags.ack === 'true' });
     }
 

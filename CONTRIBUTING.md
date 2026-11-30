@@ -40,7 +40,7 @@ These files are what the model reads, so even a small change in wording can move
    node evals/triggers/run.mjs --arms jig
    node evals/run.mjs --arms none,jig --tasks <the tasks your change touches>
    ```
-   These spend money on your own account — a run is about $0.05 to $0.15. Report what moved, including what got worse.
+   These spend money on your own account: a task or trigger run is about $0.05 to $0.15, and a reviewer run up to about $1.50. Report what moved, including what got worse.
 4. **Keep `skills/*/SKILL.md` under about 200 lines.** Detail that only one step needs belongs in `references/`.
 
 ## Changing the plan format

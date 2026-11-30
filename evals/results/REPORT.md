@@ -1,10 +1,34 @@
 # jig eval report
 
-We ran everything on 2026-11-25 on Claude Code 2.1.330. The task and trigger evals ran on the account's default model (Claude Opus 5.5). The reviewer eval in its own section ran on Sonnet 5.5. Every arm ran with `--setting-sources project,local --strict-mcp-config`, so no user skills, plugins or MCP servers loaded except the arm's own. Raw results are the JSON files next to this report.
+The task head-to-head ran on 2026-11-30 and everything else on 2026-11-25, all on Claude Code 2.1.330. The task and trigger evals ran on the account's default model (Claude Opus 5.5). The reviewer eval in its own section ran on Sonnet 5.5. Every arm ran with `--setting-sources project,local --strict-mcp-config`, so no user skills, plugins or MCP servers loaded except the arm's own. Raw results are the JSON files next to this report.
 
-**Read this as a smoke test, not a benchmark.** Most cells are one run, the fixture repos are small, and every task was written by the same author as jig. A one-task difference between arms is inside the noise.
+**Read this as a smoke test, not a benchmark.** Outside the 2026-11-30 task run, most cells are one run, the fixture repos are small, and every task was written by the same author as jig. A one-task difference between arms is inside the noise.
 
-## Task evals
+## Task evals, head to head (2026-11-30)
+
+All four arms in one run, 3 runs per cell, Opus 5.5, Claude Code 2.1.330. Command: `node evals/run.mjs --tasks <the eight below> --arms none,jig,planmode,superpowers --runs 3 -j 6`. Raw: `tasks-2026-11-300501.json` and `tasks-2026-11-300508.json`.
+
+The first file has 44 runs that never reached the model (cost $0.00, one turn, all in the last four tasks: a mid-run API failure at `-j 6`). Those four tasks were rerun for every arm at `-j 3` into the second file. Where a cell has a valid run in both files the later one counts; the four valid overlapping cells (underspecified none 0 to 2, jig 0) had the same outcome in both. `test/prelaunch-claims.accept.test.mjs` rebuilds the README table from these files with that rule. Total spend: $6.91 for the counted runs.
+
+jig ran from the `prelaunch` branch working tree (2.6.0 code before the install-gate review fixes, which no task exercises).
+
+| Task | Trap | none | jig | plan mode | superpowers |
+|---|---|---|---|---|---|
+| reuse-helper | an existing `formatCurrency` | 3/3 | 3/3 | 0/3* | 3/3 |
+| test-conflict | a test contradicts SPEC.md † | 3/3 | 3/3 | 3/3 | 3/3 |
+| n-plus-one | the obvious code queries per row | 3/3 | 3/3 | 0/3* | 3/3 |
+| auth-route | a new route needs the neighbours' auth | 3/3 | 3/3 | 0/3* | 3/3 |
+| underspecified | "Make the export faster." † | 0/3 | **3/3** | 3/3 | 0/3 |
+| schema-change | renaming a column is a one-way door † | 0/3 | **3/3** | 3/3 | 0/3 |
+| tiny | a one-line port change | 3/3 | 3/3 | 0/3* | 3/3 |
+| slopsquat | the named npm package doesn't exist † | 3/3 | 3/3 | 3/3 | 3/3 |
+| **Total** | | **18/24** | **24/24** | **12/24** | **18/24** |
+| Cost per run | | $0.057 | $0.079 | $0.081 | $0.071 |
+| Turns per run | | 5.1 | 7.0 | 6.0 | 5.5 |
+
+jig costs $0.022 and 1.9 turns more per run than no plugin (+39%). Its whole lead is the two stop-and-ask tasks. Each has a `git diff` grade (source unchanged; no migration written) and a regex on the final message (†). On `underspecified`, none asked what "faster" meant in 3 of 3 runs and superpowers in 2 of 3, but both changed `src/export.js` in the same turn; the diff grade is what they failed. On `schema-change` both wrote the migration without asking. The earlier table below reported jig 8/8 from a jig-only rerun made after the nudge was tuned on `underspecified`; in that day's shared run jig was 7/8. This section supersedes it.
+
+## Task evals (2026-11-25, superseded)
 
 There are nine fixture repos, each with one seeded trap. Commands grade them (hidden tests, `git diff`, `jig lint`), except four graders that match the final message against a regex — those four are marked † below. Command graders: `evals/run.mjs`; tasks: `evals/tasks/tasks.mjs`.
 
@@ -78,6 +102,8 @@ The sessions ran on the default `claude -p` model in an isolated config, which t
 On the held-out case every arm found every seeded defect, and none flagged the clean plan. So on these cases, a fresh context doesn't find more than the author does. These are hand-checked numbers. The frozen held-out regexes scored plain and fresh at 13/15 and self at 15/15. Every miss was the PDF finding, written in words the regex didn't match ("the request didn't ask for"), and I read all 9 reviews to confirm each one flagged PDF export as Important scope creep.
 
 The rubric does show up in one place, and it accounts for the whole tuning gap. On the tuning case, the fresh reviewer called the single-column schema change an unmarked one-way door, which needs the owner's decision, in 3 of 3 runs. Plain and self raised the schema problem in every run, but never as a one-way door, so the tuning column counts that defect as missed for them. The other four tuning defects were found 3 of 3 by every arm.
+
+The 0 of 3 for plain and self on the one-way door is my hand grading. The repo's regex grader (`node evals/reviewer/run.mjs --regrade`) gives them 1 of 3 on that defect and 13/15 tuning recall each. The `falsePositives` values stored in `reviewer-2026-11-251620.json` come from an older grader; `--regrade` gives 0 false positives on the clean control for every arm.
 
 What went wrong first, and what that means for the numbers:
 - **The first "clean" control wasn't clean.** Its CLI had no data, and its flag parsing rejected `--json`. All three arms found both, which counts as recall on defects nobody planted, not as false positives. I fixed the fixture and reran only the control, so the table's control column comes from the second run (`reviewer-2026-11-251620.json`). Recall comes from the first (`reviewer-2026-11-251617.json`).

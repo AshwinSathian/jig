@@ -1,0 +1,83 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "node --test test/prelaunch-install.accept.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "test/prelaunch-install.accept.test.mjs"
+      ]
+    },
+    {
+      "id": "C2",
+      "slice": "S2",
+      "kind": "acceptance",
+      "cmd": "node --test test/prelaunch-brief.accept.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "test/prelaunch-brief.accept.test.mjs"
+      ]
+    },
+    {
+      "id": "C3",
+      "slice": "S3",
+      "kind": "acceptance",
+      "cmd": "node --test test/prelaunch-cli.accept.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "test/prelaunch-cli.accept.test.mjs"
+      ]
+    },
+    {
+      "id": "C4",
+      "slice": "S4",
+      "kind": "acceptance",
+      "cmd": "node -e \"const fs=require('fs');const fl=fs.readdirSync('evals/results').filter(n=>/^tasks-2026-11-30.*\\.json$/.test(n));const c={};for(const f of fl)for(const x of JSON.parse(fs.readFileSync('evals/results/'+f)))if(x.task!=='plan-file'&&!x.killed&&x.usage&&x.usage.costUsd>0)(c[x.arm]=c[x.arm]||new Set()).add(x.task+'#'+x.run);const n=Object.fromEntries(Object.entries(c).map(([a,s])=>[a,s.size]));console.log(fl.join(','),JSON.stringify(n));process.exit(['none','jig','planmode','superpowers'].every(a=>n[a]===24)?0:1)\"",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true
+    },
+    {
+      "id": "C5",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "node --test test/prelaunch-claims.accept.test.mjs test/readme-run.test.mjs test/release.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "test/prelaunch-claims.accept.test.mjs"
+      ]
+    },
+    {
+      "id": "C6",
+      "slice": "S6",
+      "kind": "acceptance",
+      "cmd": "P='chatter[ -]?meter|way[ -]?farer'; D=$(mktemp -d) && git clone -q https://github.com/AshwinSathian/jig.git $D/c && ! git -C $D/c log --all -p | grep -iqE \"$P\" && ! git -C $D/c log --all --format=%B | grep -iqE \"$P\" && ! git grep -iqE \"$P\" && ! gh pr list --state all --limit 200 --json title,body | grep -iqE \"$P\" && ! gh release list --limit 100 --json tagName -q '.[].tagName' | xargs -I{} gh release view {} --json body -q .body | grep -iqE \"$P\"",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": false
+    }
+  ]
+}

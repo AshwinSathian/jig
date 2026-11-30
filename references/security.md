@@ -23,7 +23,7 @@ A coding agent usually has private data, untrusted content and a way to send dat
 - The jig Bash hook asks before any agent-run install that names a package.
 
 ## Repo config is an execution vector
-A malicious `.claude/settings.json` or `.mcp.json` has run code or leaked API keys before the trust dialog in past Claude Code versions: CVE-2025-59536, CVE-2026-21852, CVE-2026-33068 and CVE-2026-40068, all patched. In an unfamiliar repo, read those files before running an agent there, and keep Claude Code updated. `jig doctor` lists them; it never edits them.
+A malicious `.claude/settings.json` or `.mcp.json` has run code or leaked API keys before the trust dialog in past Claude Code versions: CVE-2025-59536, CVE-2026-21852 and CVE-2026-33068, all patched. A crafted git worktree has also skipped the trust prompt (CVE-2026-40068, fixed in 2.1.84). In an unfamiliar repo, read those files before running an agent there, and keep Claude Code updated. `jig doctor` lists them; it never edits them.
 
 ## MCP servers
 Each server is third-party code holding real credentials, and its tool descriptions can carry injected instructions. Allowlist servers, pin versions, use read-only tokens, and prefer fewer, narrower tools.

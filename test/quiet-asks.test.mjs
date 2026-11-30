@@ -9,14 +9,15 @@ import { installedPackages } from '../cli/lib/hooks.mjs';
 
 const names = (cmd) => installedPackages(cmd).map((p) => p.name);
 
-test('redirections, flag values, variables and quoted text are not package names', () => {
+test('redirections, flag values and quoted text are not package names', () => {
   assert.deepEqual(names('npm install 2>&1 | tail -3'), []);
   assert.deepEqual(names('npm install >/dev/null'), []);
   assert.deepEqual(names('npm install > out.log'), []);
   assert.deepEqual(names('npm i -w apps/web astro'), ['astro']);
   assert.deepEqual(names('npm i --workspace=apps/web astro'), ['astro']);
   assert.deepEqual(names('pnpm add --filter web zod'), ['zod']);
-  assert.deepEqual(names('npm i $PKG'), []);
+  // 2.6.0: a name in a variable can't be checked, so it asks as written.
+  assert.deepEqual(names('npm i $PKG'), ['$PKG']);
 });
 
 test('real installs still name their packages', () => {
