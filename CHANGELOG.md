@@ -10,9 +10,10 @@ Fixes from a pre-announcement review: what a first-time user hits, and claims th
   - A tool's subcommand is read first, so `npm test -- -t x foo` and `npm run build -- --filter add` don't ask, while `npm --prefix test i x` still does.
   - A lone `&` and `|&` now split commands.
   - `uvx` and `pipx run` are PyPI. `brew`, `conda`/`mamba`, `deno add`/`install` and `dotnet add package` ask.
-  - Reported names drop stray quotes and parens, and an empty name is never reported. Without an active plan, the ask doesn't point at the plan's Decisions.
-- **Brief plans get verified.** `jig verify` runs a brief slice's backticked `Checks:` commands as `S1.1`, `S1.2` and so on. The Stop hook and commit gate hold brief plans to them, and they're frozen like checks.json: an Edit that changes or drops one asks, and verify names a loosened one in the Log.
-- **The Stop hook names what changed:** up to five paths that differ from the index.
+  - Reported names drop stray quotes and parens, and an empty name is never reported. A name in a variable (`npm i "$PKG"`) now asks as written, where it used to pass. Without an active plan, the ask doesn't point at the plan's Decisions.
+  - `npm init <x>`, `npm create`, `yarn create`, `pnpm create` and `bun create` ask: they fetch and run `create-<x>`. A quoted `"<<EOF"` no longer opens a heredoc, and every line of a quoted multi-line payload is read.
+- **Brief plans get verified.** `jig verify` runs a brief slice's backticked `Checks:` commands as `S1.1`, `S1.2` and so on. The Stop hook and commit gate hold brief plans to them, and they're frozen like checks.json: an Edit that changes or drops one asks, so does creating a checks.json beside the plan, and verify names a loosened one in the Log. A brief slice with no backticked commands isn't held by Stop.
+- **The Stop hook names what changed:** up to five uncommitted paths, staged or not.
 - **The first five minutes.**
   - `jig new` followed by `jig lint` passes at every tier.
   - J25 flags template placeholders: a warning in a draft, an error once approved. A placeholder in checks.json counts too, and `jig verify` never sends one to the shell.

@@ -236,7 +236,7 @@ function guardEdit(input) {
 
   const plans = activePlans(root);
   if (!plans.length) return null;
-  for (const { path } of plans) {
+  for (const { path, plan } of plans) {
     const checks = loadChecks(path);
     // Fail closed on the one guard that protects files: if checks.json can't
     // be read or validated, we can't tell whether this file is protected.
@@ -261,10 +261,15 @@ function guardEdit(input) {
       }
       // A brief plan's checks are its slices' Checks commands: the same
       // freeze as checks.json.
-      if (!checks.exists) {
+      if (!checks.exists && briefChecks(parsePlan(readFileSync(path, 'utf8'))).length) {
         const loose = loosened(snapshot(briefChecks(parsePlan(readFileSync(path, 'utf8')))), snapshot(briefChecks(parsePlan(after))));
         if (loose.length) return ask('freeze', `jig: this edit to ${rel} loosens ${loose.map((l) => `${l.id} (${l.why})`).join('; ')}. The plan is approved, so its Checks commands are frozen: add commands freely, but changing or removing one needs the owner's yes and a Log line.`);
       }
+    }
+    // A new checks.json beside a brief plan would replace its frozen Checks
+    // commands without either freeze seeing it.
+    if (!checks.exists && sameFile(abs, checks.path) && briefChecks(plan).length) {
+      return ask('freeze', `jig: creating ${relative(root, checks.path)} replaces the Checks commands in ${relative(root, path)}, which are frozen while the plan is approved. Changing a plan's checks is the owner's call; log it in the plan.`);
     }
     if (checks.exists && sameFile(abs, checks.path)) {
       const why = frozenChange(checks, input);
@@ -303,9 +308,12 @@ function guardEdit(input) {
 const NPM_VERB = String.raw`(?:i|in|ins|inst|insta|instal|install|isnt|isnta|isntal|isntall|add)`;
 // The subcommand that makes each tool a fetching runner.
 const RUNNER_VERBS = { npm: ['exec', 'x'], bun: ['x'], pnpm: ['dlx'], yarn: ['dlx'] };
+// `npm init <x>` and `<tool> create <x>` fetch and run create-<x>.
+const CREATE_VERBS = { npm: ['init', 'create', 'innit'], pnpm: ['create'], yarn: ['create'], bun: ['create'] };
 const INSTALLERS = [
   { re: new RegExp(String.raw`\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+${NPM_VERB}\b(.*)`), eco: 'npm', tool: 'install' },
   { re: /\b(bun)\s+a\b(.*)/, eco: 'npm' },
+  { re: /\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+(?:init|innit|create)\b(.*)/, eco: 'npm', first: true, tool: CREATE_VERBS },
   { re: /\b(npx|bunx|pnpx)\b(.*)/, eco: 'npm', first: true },
   // Only the runners that fetch: `pnpm exec` and `yarn exec` run local bins.
   { re: /\b(npm|pnpm|yarn|bun)\b(?:\s+\S+)*?\s+(?:exec|x|dlx)\b(.*)/, eco: 'npm', first: true, tool: RUNNER_VERBS },
@@ -423,8 +431,10 @@ export function installedPackages(command, { cwd = null, root = null } = {}) {
   const LOCAL_OK = new Set([...INERT, 'npx', 'bunx', 'npm', 'pnpm', 'yarn', 'node']);
   const moves = /\$\(|`|<\(|>\(/.test(command) || shellSegments(command).some((seg) => !LOCAL_OK.has(seg.split(/\s+/)[0]) || /\s-C\b|--prefix|\bcd\b|\bpushd\b/.test(seg));
   const found = [];
-  for (const seg of shellSegments(command)) {
-    const line = seg.replace(/\\\n/g, ' ').split('\n')[0];
+  // Heredoc bodies are data; every other line counts, including the lines of
+  // a quoted multi-line payload (`bash -c 'echo hi<newline>npm i x'`).
+  for (const seg of shellSegments(command, { bodies: false })) {
+    const line = seg.replace(/\\\n/g, ' ').replace(/\n/g, ' ; ');
     for (const { re, eco, first, tool } of INSTALLERS) {
       let m = line.match(re);
       // Each npm/pnpm/yarn/bun in the line is judged on its own, so
@@ -444,13 +454,17 @@ export function installedPackages(command, { cwd = null, root = null } = {}) {
       let flagged = false;
       for (let i = 0; i < toks.length; i++) {
         const t = toks[i];
-        if (runner && NO_FETCH.has(t)) break;
+        // Only npm documents --no / --no-install as "never fetch".
+        if (runner && ['npx', 'npm'].includes(runner) && NO_FETCH.has(t)) break;
         if (takes.includes(t)) { i++; flagged = true; continue; }
         if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
         if (t.startsWith('-')) { flagged = true; continue; }
-        if (t === '.' || t.startsWith('./') || t.startsWith('/') || t.startsWith('$')) continue;
+        if (t === ';') break;
+        if (t.startsWith('$(')) continue; // the substitution's own words follow
+        if (t === '.' || t.startsWith('./') || t.startsWith('/')) continue;
+        // A name in a variable can't be checked, so it asks as written.
         const name = t.replace(/^['"(`]+|['")`;]+$/g, '');
-        if (!name || name.startsWith('$')) continue;
+        if (!name) continue;
         if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
         found.push({ eco, name });
         if (first) break;
@@ -462,30 +476,32 @@ export function installedPackages(command, { cwd = null, root = null } = {}) {
 
 // A command split at unquoted ;, &&, ||, | and newlines. A heredoc body
 // stays with the segment that opened it, so its lines aren't commands.
-export function shellSegments(cmd) {
+export function shellSegments(cmd, { bodies = true } = {}) {
   const out = [];
-  let cur = ''; let q = null;
+  let cur = ''; let q = null; let hd = -1;
   for (let i = 0; i < cmd.length; i++) {
     const c = cmd[i];
+    // Where an unquoted `<<` starts: a quoted "<<EOF" opens no heredoc.
+    if (!q && c === '<' && cmd[i + 1] === '<' && hd === -1) hd = cur.length;
     if (q) { cur += c; if (c === '\\' && q === '"' && i + 1 < cmd.length) cur += cmd[++i]; else if (c === q) q = null; continue; }
     if (c === "'" || c === '"') { q = c; cur += c; continue; }
     if (c === '\\' && i + 1 < cmd.length) { cur += c + cmd[++i]; continue; }
     const two = cmd.slice(i, i + 2);
     if (c === '\n') {
-      const h = cur.match(/<<-?\s*(['"]?)([\w.-]+)\1/);
+      const h = hd === -1 ? null : cur.slice(hd).match(/^<<-?\s*(['"]?)([\w.-]+)\1/);
       if (h) {
         const rest = cmd.slice(i + 1);
         const end = rest.search(new RegExp(`^\\s*${h[2].replace(/[.-]/g, '\\$&')}\\s*$`, 'm'));
         const body = end === -1 ? rest : rest.slice(0, end);
-        cur += `\n${body}`;
+        if (bodies) cur += `\n${body}`;
         i += body.length + (end === -1 ? 0 : (rest.slice(end).match(/^.*$/m)?.[0].length ?? 0));
       }
-      out.push(cur); cur = ''; continue;
+      out.push(cur); cur = ''; hd = -1; continue;
     }
     // A lone `&` (background) and `|&` end a segment too; `2>&1`, `&>` and
     // `>&` are redirections.
     const amp = c === '&' && two !== '&&' && two !== '&>' && cmd[i - 1] !== '>' && cmd[i - 1] !== '&';
-    if (c === ';' || two === '&&' || two === '||' || two === '|&' || c === '|' || amp) { if (two === '&&' || two === '||' || two === '|&') i++; out.push(cur); cur = ''; continue; }
+    if (c === ';' || two === '&&' || two === '||' || two === '|&' || c === '|' || amp) { if (two === '&&' || two === '||' || two === '|&') i++; out.push(cur); cur = ''; hd = -1; continue; }
     cur += c;
   }
   out.push(cur);
@@ -609,7 +625,9 @@ export function stop(input) {
 function stopChecks(root, st, plans) {
   if (!plans.length) return null;
   // checks.json, or a brief plan's backticked Checks commands.
-  const withChecks = plans.map(({ path, plan }) => ({ path, slice: doingSlice(plan), checks: planChecks(path, plan) })).filter((x) => x.checks.exists && Array.isArray(x.checks.data?.checks));
+  // A brief slice with no backticked commands isn't held to anything (no
+  // verify could clear it).
+  const withChecks = plans.map(({ path, plan }) => ({ path, slice: doingSlice(plan), checks: planChecks(path, plan) })).filter((x) => x.checks.exists && Array.isArray(x.checks.data?.checks) && (!x.checks.brief || x.checks.data.checks.some((c) => c.slice === x.slice.id)));
   if (!withChecks.length) return null;
   const sliceChecks = withChecks.flatMap((x) => x.checks.data.checks.filter((c) => c.slice === x.slice.id));
   const cmd = sliceChecks.some((c) => c.fast === true) ? 'jig verify --fast --record' : 'jig verify --record';
@@ -668,6 +686,10 @@ function uncommitted(root) {
     const sha = createHash(m[2].length === 64 ? 'sha256' : 'sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
     if (sha !== m[2]) paths.push(m[3]);
   }
+  // Staged changes too: the index against HEAD (diff-index --cached reads no
+  // working-tree file, so runs no filter).
+  const cached = git(root, ['diff-index', '--cached', '--name-only', '-z', 'HEAD']);
+  for (const p of (cached ?? '').split('\0').filter(Boolean)) if (!paths.includes(p)) paths.push(p);
   const shown = paths.filter((p) => !p.endsWith('/PLAN.md'));
   return shown.length ? shown.slice(0, 5).join(', ') + (shown.length > 5 ? ` and ${shown.length - 5} more` : '') : '';
 }

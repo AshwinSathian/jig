@@ -101,3 +101,31 @@ test('a brief plan\'s Checks commands are frozen like checks.json', () => {
   assert.match(r.stdout, /checks changed since HEAD: S1\.1 \(cmd\)/);
   assert.match(readFileSync(plan, 'utf8'), /checks changed since HEAD: S1\.1/);
 });
+
+test('review round 2: a new checks.json cannot replace frozen brief commands', () => {
+  const { dir, plan } = briefRepo();
+  const cj = join(dir, 'docs/plans/fix/checks.json');
+  const body = JSON.stringify({ version: 1, checks: [{ id: 'C1', slice: 'S1', kind: 'acceptance', cmd: 'true' }] });
+  const out = hook('pre-edit', base(dir, { tool_name: 'Write', tool_input: { file_path: cj, content: body } }));
+  assert.equal(out?.hookSpecificOutput?.permissionDecision, 'ask');
+  writeFileSync(cj, body); // through Bash: verify names what was lost
+  const r = jig(dir, 'verify', '--record');
+  assert.match(r.stdout, /checks changed since HEAD: S1\.1 \(removed\)/);
+  assert.match(readFileSync(plan, 'utf8'), /S1\.1 \(removed\)/);
+});
+
+test('review round 2: a brief slice with no commands is not held by Stop', () => {
+  const { dir, plan, g } = briefRepo();
+  writeFileSync(plan, readFileSync(plan, 'utf8').replace('### S1: Fix it [doing]', '### S1: Fix it [done]').replace('\n## Log', '### S2: Wording [doing]\nTouch: `t.js`\nChecks: read the page and confirm the wording\n\n## Log'));
+  g('add', '-A'); g('commit', '-qm', 's2');
+  hook('session-start', base(dir));
+  writeFileSync(join(dir, 't.js'), 'process.exit(0); // s2\n');
+  assert.equal(hook('stop', base(dir)), null);
+});
+
+test('review round 2: Stop lists staged files too', () => {
+  const { dir, g } = briefRepo();
+  hook('session-start', base(dir));
+  writeFileSync(join(dir, 'staged.js'), '1\n'); g('add', 'staged.js');
+  assert.match(hook('stop', base(dir))?.reason ?? '', /staged\.js/);
+});

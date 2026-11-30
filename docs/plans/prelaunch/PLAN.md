@@ -85,3 +85,7 @@ Checks: C6
 - 2026-11-30 11:11: jig verify: C1 pass
 - 2026-11-30 11:13: jig verify: C1 pass
 - 2026-11-30 11:13: jig verify: C1 pass
+- 2026-11-30 11:19: jig verify: C1 pass; C2 pass; C3 pass; C4 pass; C5 pass
+- 2026-11-30: Third and fourth commit security reviews: an escaped quote, then any character outside a short list, could still change what git or rg ran. git and rg segments now pass as inert only from a character allowlist (`[\w\s.,:/@%+=-]` outside simple quotes; `$`, backslash, backtick fail). The memory note on allowlists now says to allowlist at every level.
+- 2026-11-30: Diff review (jig-reviewer, 89b3d46..672da17): fix first, 7 findings, all taken. A new checks.json beside a brief plan replaced its frozen commands silently (now asks; verify compares with the committed PLAN.md). Stop blocked a brief slice with no commands for good (now not held). `npm i "$PKG"` stopped asking (variables now ask). `--no` skipped fetching for pnpm, yarn and bun (npm only now). The README said the stop-ask tasks were regex-graded only (they have a git diff grade too). Stop's list missed staged files. Pre-existing: a quoted `<<EOF` swallowed the next line, a quoted multi-line payload was read to its first line, and `npm init`/`create` never asked; all three fixed. Each is a C1 or C2 case.
+

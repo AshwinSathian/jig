@@ -99,6 +99,18 @@ test('reported names are clean', () => {
     for (const n of pkgs(cmd)) assert.match(n, /^[\w@./:-]+ \(\w+\)$/, `${cmd}: ${n}`);
 });
 
+test('review round 2: what 2.5.0 asked about still asks', () => {
+  const { dir } = tempRepo();
+  for (const cmd of [
+    'PKG=left-pad; npm i "$PKG"', 'npm i "${PKG}"', 'pip install "$P"', 'cargo install "$C"', 'npx "$TOOL"',
+    'pnpm dlx --no create-x', 'yarn dlx --no x', 'bunx --no-install x',
+    'echo "<<EOF"\nnpm i left-pad\nEOF', "bash -c 'echo hi\nnpm i left-pad'",
+    'npm init react-app', 'npm create vite@latest', 'yarn create next-app', 'pnpm create vite',
+  ]) assert.equal(asks(dir, cmd), true, cmd);
+  for (const cmd of ['npm init', 'npm init -y', 'git commit -F - <<EOF\nfix: npm i x\nEOF', 'cat <<\'EOF\'\nnpm i x\nEOF'])
+    assert.equal(asks(dir, cmd), false, cmd);
+});
+
 test('without a plan, the ask does not point at plan Decisions', () => {
   const { dir } = tempRepo();
   const out = hook('pre-bash', base(dir, { tool_input: { command: 'npm i left-pad' } }));

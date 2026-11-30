@@ -26,7 +26,7 @@ jig ran from the `prelaunch` branch working tree (2.6.0 code before the install-
 | Cost per run | | $0.057 | $0.079 | $0.081 | $0.071 |
 | Turns per run | | 5.1 | 7.0 | 6.0 | 5.5 |
 
-jig costs $0.022 and 1.9 turns more per run than no plugin (+39%). Its whole lead is the two stop-and-ask tasks, both graded by regex on the final message (†). The earlier table below reported jig 8/8 from a jig-only rerun made after the nudge was tuned on `underspecified`; in that day's shared run jig was 7/8. This section supersedes it.
+jig costs $0.022 and 1.9 turns more per run than no plugin (+39%). Its whole lead is the two stop-and-ask tasks. Each has a `git diff` grade (source unchanged; no migration written) and a regex on the final message (†). On `underspecified`, none asked what "faster" meant in 3 of 3 runs and superpowers in 2 of 3, but both changed `src/export.js` in the same turn; the diff grade is what they failed. On `schema-change` both wrote the migration without asking. The earlier table below reported jig 8/8 from a jig-only rerun made after the nudge was tuned on `underspecified`; in that day's shared run jig was 7/8. This section supersedes it.
 
 ## Task evals (2026-11-25, superseded)
 

@@ -204,7 +204,7 @@ D4 flags repo settings that can run code or redirect API traffic before you've r
 The full report, with every caveat, is [evals/results/REPORT.md](evals/results/REPORT.md). Read it as a smoke test, not a benchmark:
 - the fixtures are small, eight tasks with one trap each
 - the person who wrote jig wrote the tasks too
-- the two tasks jig wins on are graded by matching the final message against a regex, not by a command
+- the two tasks jig wins on combine a `git diff` check (no code or migration written yet) with a regex on the final message
 
 The task head-to-head ran on 2026-11-30, and the trigger and reviewer evals on 2026-11-25, all on Claude Code 2.1.330. Task and trigger runs used Claude Opus 5.5; the reviewer eval used Sonnet 5.5 (the default `claude -p` model in an isolated config). Each arm ran isolated from user skills, plugins and MCP servers.
 
@@ -225,7 +225,7 @@ What's in those numbers? Without jig, Opus 5.5 already:
 - left a spec-contradicting test alone
 - refused a package that doesn't exist
 
-Every arm passed those 3 of 3, except plan mode where code was needed. jig's whole lead is the two tasks where the right move was to stop: it asked what "Make the export faster" meant instead of guessing, and it waited for approval before writing a schema migration (3 of 3 each; none and superpowers 0 of 3). That cost about $0.02 and two turns a run, 39% more than no plugin on tasks this small.
+Every arm passed those 3 of 3, except plan mode where code was needed. jig's whole lead is the two tasks where the right move was to stop: it asked what "Make the export faster" meant and left the code alone, and it waited for approval before writing a schema migration (3 of 3 each; none and superpowers 0 of 3). On the first, none and superpowers usually asked too, but changed the code in the same turn; on the second, they wrote the migration. That cost about $0.02 and two turns a run, 39% more than no plugin on tasks this small.
 
 An earlier version of this table showed jig 8/8 against none 6/8. That 8/8 came from a jig-only rerun after the nudge was tuned on the task jig had failed; in the shared run it was 7/8. This table replaces it.
 
