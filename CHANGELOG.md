@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.3 (2026-11-30)
+
+- **A command with a backslash-newline skips no heredoc body.** In 2.6.2, `bash <\` + newline + `<A; cat <<B` split the first opener so the count missed it.
+
 ## 2.6.2 (2026-11-30)
 
 - **A command with more than one `<<` skips no heredoc body,** however the openers are spelled. In 2.6.1, `bash<<A; cat <<B` (no space before the first `<<`) still gave bash's body to cat's skip.

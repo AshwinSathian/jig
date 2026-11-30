@@ -455,7 +455,9 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
   // shell's queue, so no body is skipped anywhere in the command.
   // Fail closed: more than one `<<` anywhere in the command (any spelling:
   // `bash<<A`, `x)<<B`, a shift) and no body is skipped.
-  const mayskip = (command.match(/(?<!<)<<(?!<)/g) ?? []).length <= 1;
+  // A backslash-newline can split a `<<` the count would miss, so it fails
+  // closed too.
+  const mayskip = !/\\\n/.test(command) && (command.match(/(?<!<)<<(?!<)/g) ?? []).length <= 1;
   for (const seg of shellSegments(command)) {
     let skipUntil = null;
     for (const line of seg.replace(/\\\n/g, ' ').split('\n')) {
