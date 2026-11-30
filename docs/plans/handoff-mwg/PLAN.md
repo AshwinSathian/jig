@@ -1,7 +1,7 @@
 # Hand-off close-out and Modern Web Guidance follow-ups
 
-Status: approved · Tier: full · Baseline: 9d645e3 · Updated: 2026-11-30
-Now: S7 releasing 2.7.0.
+Status: shipped · Tier: full · Baseline: 9d645e3 · Updated: 2026-11-30
+Now: shipped as 2.7.0; owner steps in HANDOFF.md.
 
 ## Outcome
 Everything the owner still has to do before the announcement is drafted and handed over with exact commands, the hooks have run in a live Claude Code session, and a released jig asks about a runner fetch in runner words, routes more DOM sinks to security review, and has task graders proven able to fail.
@@ -69,7 +69,7 @@ Goal: the chosen icon at `.claude-plugin/icon.png` (`files` already ships `.clau
 Touch: `.claude-plugin/icon.png (new)`, `test/icon.test.mjs (new)`, `cli/lib/hooks.mjs`, `skills/plan/SKILL.md`, `README.md`, `evals/results/`, `test/prelaunch-claims.accept.test.mjs`, `test/prelaunch-install.accept.test.mjs`, `test/installs-ask.test.mjs`
 Checks: C6, C10
 
-### S7: Release [doing]
+### S7: Release [done]
 Goal: versions bumped, CHANGELOG section, merged with green CI, GitHub release, npm confirmed.
 Touch: `package.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `cli/jig.mjs`, `CHANGELOG.md`
 Checks: C7
@@ -102,3 +102,4 @@ Checks: C7
 - 2026-11-30 13:03: jig verify S7: C7 pass
 - 2026-11-30 13:03: jig verify S1: C1 pass
 - 2026-11-30 13:04: jig verify S3: C3 pass; C4 pass
+- 2026-11-30: S7 done. PR #23 merged with green CI (Node 20, 22, 24 and Secret scan). v2.7.0 released, and the publish workflow succeeded. `npm view jig-plan versions` lists 2.7.0 with SLSA provenance.
