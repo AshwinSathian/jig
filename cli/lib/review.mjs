@@ -702,7 +702,7 @@ export function formatBrief(b) {
   out.push(`Base ${short(b.base)} (${b.how}${b.plan ? `: ${b.plan} ${b.slice}` : ''}${b.branch ? `: ${b.branch}` : ''}${b.pr ? `: PR #${b.pr.number} by ${b.pr.author}` : ''}) · head ${short(b.head)}${b.uncommitted ? ' + uncommitted' : ''} · tree ${short(b.tree)}`);
   if (b.fallback?.length) out.push(`Fell back: ${b.fallback.join('; ')}`);
   if (b.tree === null) out.push('Tree: none (the PR head is not checked out, so evidence and review records cannot match it)');
-  out.push(`Diff: ${b.stats.files} files, +${b.stats.adds} -${b.stats.dels}`);
+  out.push(`Diff: ${b.stats.files} file${b.stats.files === 1 ? '' : 's'}, +${b.stats.adds} -${b.stats.dels}`);
   if (b.triggers.length) for (const t of b.triggers) out.push(`Trigger ${t.id}${t.partner ? ` (${t.partner})` : ''}: ${t.files.slice(0, 5).join(', ')}${t.files.length > 5 ? ` and ${t.files.length - 5} more` : ''}`);
   else out.push('Triggers: none');
   if (b.reviewMd) {

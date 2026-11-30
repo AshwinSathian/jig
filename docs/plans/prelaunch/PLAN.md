@@ -1,0 +1,79 @@
+# Pre-announcement fixes
+
+Status: building · Tier: full · Baseline: 89b3d46 · Updated: 2026-11-30
+Now: S1 to S3 done; S4 eval running; S5 next.
+
+## Outcome
+A stranger who installs jig 2.6.0 from the announcement gets no false install asks on ordinary commands, a `jig new` plan that lints, and a Stop gate that covers brief plans. Every number and citation in the README matches the raw data or source. No private organisation's name is in the tree or in the rewritten history.
+Done when:
+- `npm test` passes, including the new acceptance tests (C1, C2, C3)
+- the claims checks pass (C4, C5)
+- `git log --all -p` and the tree mention neither private name (C6)
+
+## Decisions
+- Skip install detection for a command only when every segment's command word is on an inert allowlist (`grep`, `rg` without `--pre`/`--hostname-bin`, `git` commit/log/grep/show/diff/status without `-c`, `-O` or `--ext-diff`, `echo`, `printf`, `cat`, `head`, `tail`, `wc`, `ls`) and the command has no `$(`, backtick, `<(` or `>(`. A lone `&` and `|&` now split segments. Reason: quoted install text in a grep or commit message is the main false ask. Allowlists held up where denylists were bypassed four releases running. Rejected: ignoring quoted text again, which 2.4.1 tried and 2.4.2 reverted (`bash -c "npm i x"`).
+- `npx <name>` and `bunx <name>` don't ask when `node_modules/.bin/<name>` exists as a file or symlink under npm's local prefix (the nearest directory with a package.json or node_modules), the name has no version or scope suffix, and no flag comes before it. `npx --no-install`/`--no`, `pnpm exec` and `yarn exec` never ask. Reason: those run a local binary and fetch nothing. Rejected: reading package.json, which the agent can edit.
+- A tool's subcommand is its first word that isn't a flag or a known flag's value. When that word is a non-install subcommand (`run`, `test`, `start`, `why`, `ls`, `view`, `audit`...), the segment installs nothing. An unknown flag before it keeps the old scan. Reason: `npm test -- -t x foo` read `x` as a runner, and a scan of every word let `npm --prefix test i x` through.
+- `uvx` and `pipx run` count as PyPI. Add `brew`, `conda`/`mamba`, `deno add`/`deno install`, `dotnet add package`. Names drop stray quotes and parens, and an empty name is never reported. Reason: wrong labels and silent installs found in the trial.
+- `jig verify` runs a brief plan's backticked `Checks:` commands when there's no checks.json, as checks `S1.1`, `S1.2`, and the Stop hook and commit gate cover those plans. Those commands get the checks.json freeze: an Edit that changes or drops one asks, and verify names a loosened one in the Log. Reason: the README's opening promise didn't hold at the brief tier. The commands come from the repo, like checks.json, and only `jig verify` runs them, never a hook.
+- The Stop hook keeps blocking on any change since the last verify, docs included, and its message names up to five changed files. Reason: a README can be under test (jig's own is). Rejected: skipping `*.md`.
+- Template placeholders (`<...>`) in a plan past `draft`, or in a checks.json command, are a lint error (J25). J11 ignores placeholder paths. `jig verify` refuses to run a placeholder command. Reason: `jig new` then `jig lint` failed on its own template, and the stub command placeholder ran in the shell.
+- The README eval table reports the new three-run, four-arm run, whatever it shows. Overhead, citations and hand-graded numbers are restated from the data. Reason: the 8/8 headline came from a jig-only rerun after the nudge was tuned on the failing task.
+- [one-way] Rewrite history to replace the two private names, then force-push main and the tags. Reason: the names sit in plan files with stack, ticket IDs and weaknesses. Decided: owner 2026-11-30 (AskUserQuestion)
+- [one-way] Publish 2.6.0 to npm through a GitHub release. Reason: the fixes reach announcement readers only through a release. Decided: owner 2026-11-30
+
+## Out of scope
+- Purging the old commits from GitHub's PR refs (`refs/pull/*`). Only GitHub Support can do that, and the hand-off says how to ask.
+- `npm deprecate jig-plan@0.0.0-stage`: this machine isn't logged in to npm. The hand-off gives the command.
+- The listing icon. The plugin directory takes it once, so it's the owner's design call.
+
+## Questions
+- None.
+
+## Assumptions
+- The first private name is replaced with "a private monorepo" and the second with "a side project", in text and commit messages.
+- A three-run, four-arm task eval costs about $10, within what the owner approved.
+- The Stop-hook change and the npx skip don't change the eval's jig arm, which runs no npx.
+
+## Slices
+
+### S1: Install asks only on installs [done]
+Goal: the inert allowlist, local runners, subcommand stop, PyPI runners, new installers and clean names, as decided.
+Touch: `cli/lib/hooks.mjs`, `test/prelaunch-install.accept.test.mjs (new)`, `test/installs-ask.test.mjs`
+Checks: C1
+- Risk: the allowlist lets an install through via a shell feature it doesn't see. Detect: C1 includes `echo "npm i x" | sh`, `grep x $(npm i y)`, `git -c alias.x='!npm i y' x`, `rg --pre`. Fallback: drop the word from the allowlist.
+
+### S2: Brief plans verify, and Stop says what changed [done]
+Goal: verify runs a brief slice's backticked commands; the Stop hook covers those plans and names changed files.
+Touch: `cli/lib/verify.mjs`, `cli/lib/hooks.mjs`, `cli/lib/git.mjs`, `cli/jig.mjs`, `test/prelaunch-brief.accept.test.mjs (new)`
+Checks: C2
+- Risk: a backticked command in Checks is a path or prose, not a command. Detect: C2 runs a plan with a mixed line. Fallback: run only the slice in progress and print each command before it runs.
+
+### S3: The first five minutes [done]
+Goal: J25 and the placeholder rules, drafts in `jig status`, unknown flags and `-v`, `--title` without a value, a not-a-git-repo message, "1 file".
+Touch: `cli/lib/lint.mjs`, `cli/lib/scaffold.mjs`, `cli/lib/status.mjs`, `cli/lib/verify.mjs`, `cli/lib/review.mjs`, `cli/lib/observe.mjs`, `cli/lib/doctor.mjs`, `cli/jig.mjs`, `references/plan-format.md`, `test/prelaunch-cli.accept.test.mjs (new)`, `test/lint.test.mjs`
+Checks: C3
+
+### S4: A like-for-like task eval [doing]
+Goal: one run of all four arms, three runs each, on the S1 to S3 working tree, with its JSON in evals/results. REPORT says which code it ran: the S1 to S3 tree before the review's hook fixes, which no task exercises.
+Touch: `evals/results/`
+Checks: C4
+- Risk: an arm errors or the budget runs out mid-run. Detect: C4 counts 24 results per arm. Fallback: rerun the missing arm only, and say so in REPORT.
+
+### S5: Claims match the data [todo]
+Goal: README, REPORT, design.md, SECURITY.md, references and CHANGELOG restate every number, citation and comparison from the review; the CLI table is complete; plugin.json declares no network hosts. C5 computes the README eval table from the S4 JSON and compares.
+Touch: `README.md`, `evals/results/`, `docs/design.md`, `SECURITY.md`, `references/security.md`, `references/sizing.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `scripts/readme-run.mjs`, `.claude-plugin/`, `package.json`, `cli/jig.mjs`, `test/prelaunch-claims.accept.test.mjs (new)`
+Checks: C5
+
+### S6: Scrub, rewrite and release [todo]
+Goal: names gone from tree, history, release notes and PR text; Baseline lines remapped to the new SHAs from filter-repo's commit-map; 2.6.0 tagged and published. Rewrite only after S1 to S5 are reviewed and merged.
+Touch: `docs/`, `CHANGELOG.md`
+Checks: C6
+- Risk: the force-push is refused or the release workflow fails. Detect: `gh run list` and the push output. Fallback: hand the owner the exact commands.
+
+## Log
+- 2026-11-30: Plan started at 89b3d46.
+- 2026-11-30: Owner chose a full history rewrite and a paid four-arm rerun (AskUserQuestion).
+- 2026-11-30: Plan review (jig-reviewer, fresh context): fix first, 9 findings, all taken. `&` and `|&` didn't split segments, so `echo hi & npm i x` passed as inert; `git grep -O`, `rg --hostname-bin` start programs; the subcommand scan stopped at flag values (`npm --prefix test i x`); brief Checks had no freeze; release notes and PR text still held a name; the rewrite orphans Baseline SHAs; C4 counted killed runs; localBin walked past npm's local prefix and accepted directories; C5 must compute, not grep. Each is now a C1/C2 case or a slice goal.
+- 2026-11-30: Approved by agent under the owner's instruction to plan, review and ship; the two one-way doors were decided by the owner. S1 to S3 built before approval; their acceptance tests were written first and failed first on 89b3d46.
+- 2026-11-30 10:30: jig verify: C1 pass; C2 pass; C3 pass
