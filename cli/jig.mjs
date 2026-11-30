@@ -16,7 +16,7 @@ Usage:
   jig lint [PLAN.md|dir ...] [--json] [--no-paths]
                                          Check plans against the format (default: every plan in docs/plans);
                                          --no-paths skips Touch path checks for plans linted outside their repo
-  jig status                             Active plans, their Now line and the current slice
+  jig status                             Active plans, their Now line, the current slice, and drafts
   jig verify [--plan P] [--slice S1] [--fast] [--check C1,C2] [--record]
                                          Run checks from checks.json; --record appends the result to the Log
   jig doctor [--json] [--ack]            Report harness gaps in this repo (changes nothing in the repo);

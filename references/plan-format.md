@@ -51,7 +51,7 @@ Checks: C1, C2
 - The Status line comes within the next few lines, with fields separated by ` · ` [J02]:
   - `Status`: one of `draft`, `approved`, `building`, `shipped` or `abandoned`.
   - `Tier`: one of `brief`, `full` or `program`. Tier 0 plans live only in chat and never get a file.
-  - `Baseline`: the commit the plan was written against.
+  - `Baseline`: the commit the plan was written against. It should be a commit in this repo [J20, warning].
   - `Updated`: a date.
 - The `Now:` line says where things stand in one line. A resuming session reads this first [J03]. A slice ID it names must exist [J18].
 
@@ -110,6 +110,7 @@ The Log is append-only and dated: `- 2026-11-25: ...` or `- 2026-11-25 14:02: ..
 
 - No time or effort estimates such as `(~3d)`, "estimated effort" or "will take 2 weeks" [J12]. Report scope instead: slices, files, checks. Agents and planners both estimate badly, and estimates turn into deadlines.
 - Avoid words that defer a decision: soon, eventually, as needed, TBD, etc. [J13, warning]. Write the decision, or put it under Questions.
+- Template placeholders such as `<command>` left in the plan or in checks.json are a warning in a draft and an error once the plan is past `draft` [J25]. `jig verify` never runs one.
 
 ## checks.json
 
