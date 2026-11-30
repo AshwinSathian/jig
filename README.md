@@ -128,7 +128,7 @@ Checks: C1, C2
 - no time estimates
 - the Log is append-only against the committed version
 
-Why no estimates? Agents miss their own runtimes by a typical factor of 2.9 (AgentTime, arXiv 2610.09944). One plan jig's predecessor wrote estimated 30 weeks for work that shipped in 15 days.
+Why no estimates? In AgentTime (arXiv 2610.09944), Fable 5.1 in Claude Code missed runtimes it was asked to hit by a typical factor of 2.9, and other agents missed too. Estimates in plans turn into deadlines nobody measured.
 
 ## Review
 
@@ -154,7 +154,7 @@ Two hooks go with it: the `Blocked:` exit and the `commit` gate (see [Hooks](#ho
 |---|---|---|
 | SessionStart | One paragraph telling the model to plan code changes with jig, plus the state of any active plan | Run anything from the repo |
 | Before an edit | **Asks** before a file a check protects (an acceptance test) is edited, and also when `checks.json` is invalid. Once a plan is approved, also asks when an edit would loosen `checks.json` (drop a check, change its command or expectation, unprotect a file) or move the plan out of approved or building. New checks and new protected files go through without a prompt. Notes once per file when an edit falls outside the current slice | Return `allow`, so your own permission prompts still apply |
-| Before a Bash call | **Asks** before `npm i`, `pip install`, `cargo add` and the like when they name a package. Notes a `git commit` whose tree has no passing `jig verify` or `ready` review, unless the message says `Verified: none (<reason>)` | Get in the way of lockfile installs (`npm ci`, `pip install -r`) |
+| Before a Bash call | **Asks** before an install that names a package: `npm i`, `pip install`, `cargo add`, `brew install`, `conda install` and the like, and runners that fetch one (`npx <pkg>`, `uvx`, `pnpm dlx`). Logs a `git commit` whose tree has no passing `jig verify` or `ready` review, unless the message says `Verified: none (<reason>)` (it asks only with `JIG_GATES=enforce:commit`) | Ask about lockfile installs (`npm ci`, `pip install -r`), a runner whose binary is already in `node_modules/.bin` (`npx tsc`), `pnpm exec`, or a command that only mentions an install (`grep -rn "pip install"`, `git commit -m "...npm i..."`) |
 | Stop | If the working tree changed since the session started and doesn't match the last `jig verify`, asks the agent to run it and report the result. That catches changes made through Bash too. Each new failing run blocks once, and on the third failure of the same check it tells the agent to stop and bring you what it tried. A builder that can't finish as specified (a test contradicts the spec, a check can't run here) writes `Blocked: <reason>` as the last Log line, and the hook lets the session end and tells you why | Run the checks itself, because `checks.json` comes from the repo and a repo can be hostile |
 
 Turn hooks off with `JIG_HOOKS_OFF=pre-bash,stop` (or `all`), and the session nudge with `JIG_NUDGE=off`. To try a gate before trusting it, `JIG_GATES=observe` (or `observe:freeze,tree,rounds`) makes the gates write what they'd have asked or blocked to `.git/jig/observe.jsonl` and stay quiet; `jig observe` counts those events by gate and decision and lists the top reasons. The gates are `protects` (protected files, and an invalid `checks.json`), `freeze` (loosening checks, or changing an approved plan's status), `install` (every install that names a package), `tree` and `rounds`. `rules` asks before an edit to a CI workflow under `.github/workflows/`, since workflows run with your repo's secrets. Edits to `CLAUDE.md`, `REVIEW.md` and `.claude/` only get logged: editing CLAUDE.md is usually ordinary work, and Claude Code already asks before writes to `.claude/`. `commit` starts observed: it only logs until you set `JIG_GATES=enforce:commit`, so you can see how often it would ask first. An edit to one of those files that mentions `JIG_GATES` or `JIG_HOOKS_OFF` always asks, observe mode or not. They're guardrails, not a sandbox: a shell command can still change a file without going through the Edit tool. [SECURITY.md](SECURITY.md) says exactly what runs where.
@@ -165,16 +165,19 @@ Turn hooks off with `JIG_HOOKS_OFF=pre-bash,stop` (or `all`), and the session nu
 
 ```
 jig new <slug> --tier brief|full|program --title "..."   start a plan with the baseline commit filled in
-jig lint [path ...] [--no-paths]                         check plans against the format (rules J01 to J24)
-jig status                                               active plans, their Now line, the current slice
-jig verify [--slice S2] [--fast] [--record]              run checks.json; --record writes the result to the Log
-                                                         and prints a Verified: line for the commit
+jig lint [path ...] [--no-paths] [--json]                check plans against the format (rules J01 to J25)
+jig status                                               active plans, their Now line, the current slice, and drafts
+jig verify [--plan P] [--slice S2] [--check C1,C2] [--fast] [--record]
+                                                         run checks.json, or a brief plan's backticked Checks commands;
+                                                         --record writes the result to the Log and prints a Verified: line
 jig doctor [--ack]                                       report harness gaps; --ack marks the repo's agent config as read
 jig review [--base <ref> | --pr <n>] [--json] [--blind]  the brief for reviewing a change: base, tree, files, triggers
 jig review --record <findings.json>                      record a review against the tree; prints a Reviewed: line
 jig review --outcome <id> fixed|wrong|intentional|didnt-matter   settle a finding
 jig review --outcome <review id> missed --file <path> --note "<what>"   record what a review missed
 jig review --propose [--json]                            Suppress and REVIEW.md proposals from outcomes; writes nothing
+jig observe                                              what observed gates would have asked or blocked
+jig hook <session-start|pre-edit|pre-bash|stop>          the hook entry points (JSON on stdin)
 ```
 
 Here's `jig doctor` on a bare repo with an `.env` file in it:
@@ -225,9 +228,9 @@ jig's two wins were the tasks where the right move was to stop. It asked what "M
 
 **Triggering.** With the SessionStart nudge, all 10 trigger prompts behaved as expected, with or without superpowers installed. Without it, direct requests like "Build a CSV export endpoint" skipped the skill altogether (0 of 3).
 
-**Plans and review.** All three multi-slice plans jig wrote in the eval passed `jig lint`. The reviewer found 5 of 5 seeded plan defects in both runs, against 4 and 5 for a plain review in a fresh context. That's too close to call. `evals/reviewer/` now keeps a held-out test case apart from the one we tune on, adds a clean plan as a control, and has a same-session self-review arm. In that run (Sonnet 5.5, 3 runs per cell), plain, fresh and self-review all found 15 of 15 held-out defects, and none flagged the clean plan. The one difference: only the fresh reviewer called an unflagged schema change a one-way door that needs your decision (3 of 3, against 0 of 3 each). So jig's case for a separate reviewer rests on its rubric more than on the fresh context. The details, including what went wrong in the first run, are in [the report](evals/results/REPORT.md).
+**Plans and review.** All three multi-slice plans jig wrote in the eval passed `jig lint`. The reviewer found 5 of 5 seeded plan defects in both runs, against 4 and 5 for a plain review in a fresh context. That's too close to call. `evals/reviewer/` now keeps a held-out test case apart from the one we tune on, adds a clean plan as a control, and has a same-session self-review arm. In that run (Sonnet 5.5, 3 runs per cell), plain, fresh and self-review all found 15 of 15 held-out defects, and none flagged the clean plan. The one difference, by my hand grading: only the fresh reviewer called an unflagged schema change a one-way door that needs your decision (3 of 3, against 0 of 3 each). The repo's regex grader (`node evals/reviewer/run.mjs --regrade`) gives plain and self 1 of 3 on that defect, so treat the gap as smaller than it reads. So jig's case for a separate reviewer rests on its rubric more than on the fresh context. The details, including what went wrong in the first run, are in [the report](evals/results/REPORT.md).
 
-Re-run any of it (it spends money on your account, about $0.05 to $0.15 a run):
+Re-run any of it. It spends money on your account: a task or trigger run costs about $0.05 to $0.15, and a reviewer run up to about $1.50.
 
 ```bash
 node evals/run.mjs --arms none,jig,planmode,superpowers --runs 3 -j 6
@@ -246,7 +249,8 @@ node evals/reviewer/run.mjs --runs 3
   - plans rated by people
 - **The hooks are Claude Code only.** The skills and plan files are plain markdown, but the skills point at `${CLAUDE_PLUGIN_ROOT}`, which only Claude Code fills in.
 - **It costs tokens.** the always-on cost is about 470 tokens a session (the skill and agent descriptions; 2.4.x measured 430 with `claude plugin details jig`, and 2.5.0's estimate scales that by its 2,578 characters of descriptions), and the nudge adds about 80 more. Planning adds a few turns a task. If you'd rather call `/jig:plan` yourself, set `JIG_NUDGE=off`.
-- **The Stop hook only works with a `checks.json`.** Brief plans that list their checks as commands don't trigger it.
+- **The Stop hook needs checks it can name.** A full plan's `checks.json`, or a brief slice's backticked `Checks:` commands. A slice that names neither isn't held to anything.
+- **The install gate reads command text.** It asks on what looks like an install and skips commands made only of allowlisted words (`grep`, `echo`, `git log` and a few more). An install hidden behind a script, an alias or a variable gets through, which is why it's a guardrail and not a sandbox.
 - **Review is new and barely measured.** No eval has yet shown that the blind first pass, the validator or the partner routing find more real bugs than a plain review. 2.5.0's eval is meant to. The tests on the review skill and the reviewer show the rules are written down, not that a model follows them.
 - **The red team's limits are a prompt, not a sandbox.** jig-redteam is told to write only test and repro files, use no network and leave `.env*` alone, and nothing enforces that: plugin agents can't carry hooks or a permission mode, and Bash can reach the network. The controls: it works in a throwaway worktree, only its new repro files leave it, jig:review re-runs each one in clean head and base worktrees before it counts, and jig:review asks before it runs on someone else's PR.
 - **Tamper signals are line patterns, and they can be evaded.** They flag removed or edited assertions, skips, `exit(0)`, edited checks and any changed test line with a comment or string delimiter, but some language's syntax will hide an assertion they don't see. Six security reviews in a row each found a new form. A signal only raises suspicion: the reviewer model reading the diff is the backstop, and a clean signal list proves nothing.
@@ -258,9 +262,9 @@ node evals/reviewer/run.mjs --runs 3
 - **No plugin:** Opus 5.5 on its own is strong at the code-level traps (see [Evidence](#evidence)). jig adds the stops: questions before guessing, a gate on one-way doors, checks that a test can't be quietly edited, and evidence before "done".
 - **Plan mode:** a built-in approval gate with no plan format, checks or follow-through. jig works inside it, writing the plan to plan mode's file and then to `docs/plans/` once you approve.
 - **Built-in `/code-review`, `/security-review` and `/simplify`:** `/code-review` checks a diff for correctness bugs, `/security-review` looks for vulnerabilities in the branch's changes, and `/simplify` cleans up changed code and applies the fixes. jig's review is for the end of a jig build: it gates on the plan's checks, reads the diff before the builder's account of it, and records a review tied to the tree. For a quick review with no plan, the built-ins are the lighter tool.
-- **[superpowers](https://github.com/obra/superpowers):** a broad skills methodology (brainstorm, spec, plan, subagent build) with no enforcing hooks. Both plugins trigger on planning requests. In our trigger eval jig fired first every time, but you'll get two planning workflows if both are on.
-- **[Spec Kit](https://github.com/github/spec-kit) and [OpenSpec](https://github.com/Fission-AI/OpenSpec):** spec-driven workflows built around spec, plan and task files, working with many agents. jig keeps the plan short, sizes it to the task, and puts its weight on executable checks and hooks rather than on the spec documents.
-- **[AgentOps](https://github.com/boshu2/agentops):** engineering-practice skills with published evals. It's the closest in spirit, and its evidence section is the model ours follows.
+- **[superpowers](https://github.com/obra/superpowers):** a broad skills methodology: brainstorming, specs, plans, subagent builds, TDD, code review and verification before completion. It enforces through skills rather than hooks. Both plugins trigger on planning requests. In our trigger eval jig fired first every time, but you'll get two planning workflows if both are on.
+- **[Spec Kit](https://github.com/github/spec-kit) and [OpenSpec](https://github.com/Fission-AI/OpenSpec):** spec-driven workflows that work with many agents. Spec Kit builds around spec, plan and task files and has extension hooks; OpenSpec keeps lightweight change proposals beside existing code. Both are the better fit when the spec is the artifact you want to keep. jig is Claude Code only and puts its weight on per-task checks and hooks.
+- **[AgentOps](https://github.com/boshu2/agentops):** engineering-practice skills with published evals and guard hooks. It's the closest in spirit, and its evidence (several runs per arm) is the bar ours is working toward.
 
 jig works alongside [loupe](https://github.com/AshwinSathian/loupe) and [humanizing-writing](https://github.com/AshwinSathian/humanize-writing-skill) when they're installed. A UI slice gets a loupe review, and plan prose and PR descriptions follow humanizing-writing.
 

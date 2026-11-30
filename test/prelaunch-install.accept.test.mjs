@@ -46,6 +46,10 @@ test('a mention that a shell could still run asks', () => {
     'git grep --open-files-in-pager="npm i left-pad" foo',
     'sort --compress-program=sh x; echo "npm i left-pad"',
     'rg --hostname-bin "npm i left-pad" x',
+    'bash -c "npm test && npm i left-pad"',
+    'git grep -nO"npm i left-pad" foo',
+    'git grep --open-f="npm i left-pad" foo',
+    'git log --ext-d -p; echo "npm i left-pad"',
   ]) assert.equal(asks(dir, cmd), true, cmd);
   mkdirSync(join(dir, 'test')); mkdirSync(join(dir, 'docs'));
   for (const cmd of ['npm --prefix test i left-pad', 'pnpm -C test add left-pad', 'pnpm --filter docs add left-pad', 'yarn workspace docs add left-pad', 'yarn --cwd docs add left-pad', 'npm --cache test install left-pad', 'npm -- i left-pad', 'npm -g i left-pad'])
@@ -57,13 +61,13 @@ test('local runners do not ask; fetching runners still do', () => {
   mkdirSync(join(dir, 'node_modules/.bin'), { recursive: true });
   for (const b of ['tsc', 'jest']) writeFileSync(join(dir, 'node_modules/.bin', b), '');
   mkdirSync(join(dir, 'web'));
-  for (const cmd of ['npx tsc --noEmit', 'npx jest', 'npx --no-install eslint .', 'npx --no eslint', 'pnpm exec jest', 'yarn exec jest', 'bunx tsc'])
+  for (const cmd of ['npx tsc --noEmit && npx jest', 'npx tsc --noEmit', 'npx jest', 'npx --no-install eslint .', 'npx --no eslint', 'pnpm exec jest', 'yarn exec jest', 'bunx tsc'])
     assert.equal(asks(dir, cmd), false, cmd);
   mkdirSync(join(dir, 'node_modules/.bin/dirbin'), { recursive: true });
   mkdirSync(join(dir, 'sub')); writeFileSync(join(dir, 'sub/package.json'), '{}');
   for (const [cwd, cmd] of [[dir, 'npx dirbin'], [join(dir, 'sub'), 'npx tsc']])
     assert.equal(hook('pre-bash', base(cwd, { tool_input: { command: cmd } }))?.hookSpecificOutput?.permissionDecision, 'ask', `${cmd} in ${cwd}`);
-  for (const cmd of ['npx leftpad-xyz', 'npx tsc@5 --noEmit', 'npx -p evil tsc', 'npx --yes leftpad-xyz', 'npm exec leftpad-xyz', 'pnpm dlx leftpad-xyz', 'npx @scope/tsc', 'cd web && npx tsc', 'cd /tmp && npx tsc'])
+  for (const cmd of ['npx leftpad-xyz', 'npx tsc@5 --noEmit', 'npx -p evil tsc', 'npx --yes leftpad-xyz', 'npm exec leftpad-xyz', 'pnpm dlx leftpad-xyz', 'npx @scope/tsc', 'cd web && npx tsc', 'cd /tmp && npx tsc', '(cd /tmp && npx tsc)', 'env -C /tmp npx tsc', 'bash -c "cd /tmp && npx tsc"', 'npm --prefix /tmp exec tsc', 'npx tsc $(cd /tmp)'])
     assert.equal(asks(dir, cmd), true, cmd);
 });
 
