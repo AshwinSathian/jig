@@ -428,7 +428,8 @@ const TAKES_VALUE = {
   yarn: ['--cwd', '--registry'],
   bun: ['--cwd', '--registry'],
   pypi: ['-r', '--requirement', '-c', '--constraint', '-e', '--editable', '--prefix', '-i', '--index-url', '-t', '--target'],
-  crates: ['--path', '--root', '--git', '--branch', '--tag', '--rev'],
+  // --git is left out on purpose: its URL is the source, so it is reported.
+  crates: ['--path', '--root', '--branch', '--tag', '--rev'],
   conda: ['-c', '--channel', '-n', '--name', '-p', '--prefix'],
   nuget: ['-v', '--version', '-s', '--source', '-f', '--framework'],
 };
@@ -454,7 +455,7 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
     for (const line of seg.replace(/\\\n/g, ' ').split('\n')) {
       if (skipUntil !== null) { if (line.trim() === skipUntil) skipUntil = null; continue; }
       const h = line.match(HEREDOC);
-      if (h && HEREDOC_READER.test(line.slice(0, h.index))) skipUntil = h[2];
+      if (h && readsBody(line, h)) skipUntil = h[2];
       for (const { re, eco, first, tool } of INSTALLERS) {
         let m = line.match(re);
         // Each npm/pnpm/yarn/bun in the line is judged on its own, so
@@ -506,8 +507,21 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
 // Who may read a heredoc body without running it: cat, tee, and the
 // message of git commit or gh pr/issue (an allowlist; a shell, node or
 // python reading the body is judged on it).
-const HEREDOC_READER = /(?:\b(?:cat|tee)\b|^\s*git\s+commit\b|^\s*gh\s+(?:pr|issue)\s+\S+)[^<|;&]*$/;
-const HEREDOC = /(?<![\w)$])<<-?\s*(['"]?)([\w.-]+)\1/;
+// The command that owns the `<<` must be exactly cat or tee (files and a
+// `>` target allowed), nothing may follow on the line, and a `$(cat <<`
+// may sit only in the message of git commit or gh pr/issue.
+const OWN_READER = /^\s*(?:cat(?:\s*>>?\s*[\w./-]+)?|tee(?:\s+-a)?(?:\s+[\w./-]+)*|git\s+commit\b[^<|;&`$()]*\s(?:-F\s*-|--file[= ]-)|gh\s+(?:pr|issue)\s+[\w-]+\b[^<|;&`$()]*\s(?:-F\s*-|--body-file[= ]-))\s*$/;
+const OUTER_READER = /^\s*(?:git\s+commit|gh\s+(?:pr|issue)\s+[\w-]+)\b[^<|;&`$()]*$/;
+function readsBody(line, h) {
+  const pre = line.slice(0, h.index);
+  if (!/^\s*(?:>>?\s*[\w./-]+)?\s*$/.test(line.slice(h.index + h[0].length))) return false;
+  const at = pre.lastIndexOf('$(');
+  if (at === -1) return OWN_READER.test(pre);
+  return OWN_READER.test(pre.slice(at + 2)) && OUTER_READER.test(pre.slice(0, at));
+}
+// The delimiter must end at whitespace or the line end (`<<'EOF'x` is a
+// different word to the shell), or no body is skipped.
+const HEREDOC = /(?<![\w)$])<<-?\s*(['"]?)([\w.-]+)\1(?=\s|$)/;
 
 export function shellSegments(cmd, { bodies = true } = {}) {
   const out = [];
