@@ -24,10 +24,10 @@ Some limits are deliberate, and we'll close a pull request that crosses them:
 git clone https://github.com/AshwinSathian/jig.git
 cd jig
 npm test
-npx eslint
+npx --yes eslint@10.15.0 .
 ```
 
-There's nothing to install: `npm test` runs `node --test` over `test/`. To try your copy in Claude Code, run `claude --plugin-dir /path/to/jig`.
+`npm test` needs nothing installed: it runs `node --test` over `test/`. Lint fetches the pinned ESLint that CI uses. To try your copy in Claude Code, run `claude --plugin-dir /path/to/jig`.
 
 ## Changing a skill, agent or reference
 

@@ -26,7 +26,7 @@ npm deprecate 'jig-plan@<2.7.0' "Older install-gate releases had bypasses fixed 
 npm view jig-plan@2.6.3 deprecated
 ```
 
-A range under 2.7.0 doesn't match the `0.0.0-stage` prerelease, which is why that one has its own command. A narrower choice is to deprecate only `2.0.0`, `2.4.1` to `2.4.5` and `2.6.0` to `2.6.2` by name.
+Run on 2026-11-30 by the owner. The range did match `0.0.0-stage` too, so it carries the range's message. A narrower choice is to deprecate only `2.0.0`, `2.4.1` to `2.4.5` and `2.6.0` to `2.6.2` by name.
 
 ## 3. The local release-2.0.1 branch
 
