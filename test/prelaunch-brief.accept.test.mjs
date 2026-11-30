@@ -108,6 +108,8 @@ test('review round 2: a new checks.json cannot replace frozen brief commands', (
   const body = JSON.stringify({ version: 1, checks: [{ id: 'C1', slice: 'S1', kind: 'acceptance', cmd: 'true' }] });
   const out = hook('pre-edit', base(dir, { tool_name: 'Write', tool_input: { file_path: cj, content: body } }));
   assert.equal(out?.hookSpecificOutput?.permissionDecision, 'ask');
+  const upper = hook('pre-edit', base(dir, { tool_name: 'Write', tool_input: { file_path: join(dir, 'docs/plans/fix/Checks.JSON'), content: body } }));
+  assert.equal(upper?.hookSpecificOutput?.permissionDecision, 'ask', 'a case variant asks too');
   writeFileSync(cj, body); // through Bash: verify names what was lost
   const r = jig(dir, 'verify', '--record');
   assert.match(r.stdout, /checks changed since HEAD: S1\.1 \(removed\)/);
