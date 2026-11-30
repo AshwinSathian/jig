@@ -1,7 +1,7 @@
 # Hand-off close-out and Modern Web Guidance follow-ups
 
 Status: approved · Tier: full · Baseline: 9d645e3 · Updated: 2026-11-30
-Now: S5 building.
+Now: S6 building.
 
 ## Outcome
 Everything the owner still has to do before the announcement is drafted and handed over with exact commands, the hooks have run in a live Claude Code session, and a released jig asks about a runner fetch in runner words, routes more DOM sinks to security review, and has task graders proven able to fail.
@@ -59,12 +59,12 @@ Touch: `references/fundamentals.md`, `skills/plan/SKILL.md`, `evals/results/REPO
 Checks: C9, C5
 - Risk: the task never makes a planner ask or name the target in either arm. Detect: REPORT numbers. Fallback: report it and don't add D8.
 
-### S5: Live hooks and hand-off evidence [doing]
+### S5: Live hooks and hand-off evidence [done]
 Goal: `node evals/hooks-live.mjs` run; a scratch-repo session with `--plugin-dir` drives the heredoc commit, local `npx tsc`, `npm i left-pad`, a failing brief Check, and `npx -y` under an allow rule; their hook output saved to `live/`; heredoc install-word frequency measured; HANDOFF.md holds the support request, deprecate commands and the recommendation on 2.0.0 and 2.4.x, and the branch evidence; icon mocks published as an artifact.
 Touch: `docs/plans/handoff-mwg/PLAN.md`, `docs/plans/handoff-mwg/HANDOFF.md (new)`, `docs/plans/handoff-mwg/live/ (new)`, `README.md`
 Checks: C8
 
-### S6: Icon and owner decisions [todo]
+### S6: Icon and owner decisions [doing]
 Goal: the chosen icon at `.claude-plugin/icon.png` (`files` already ships `.claude-plugin`); heredoc decision carried out (if (b), delete code; only assertions that a heredoc body is skipped may change, and each change is logged); branch and gc per the owner.
 Touch: `.claude-plugin/icon.png (new)`, `test/icon.test.mjs (new)`, `cli/lib/hooks.mjs`, `test/prelaunch-install.accept.test.mjs`, `test/installs-ask.test.mjs`
 Checks: C6, C10
@@ -87,3 +87,7 @@ Checks: C7
 - 2026-11-30 12:31: jig verify S4: C5 pass; C9 pass
 - 2026-11-30: S3 done. Calibration is per grader. It found three graders that a bad answer passed: reuse-helper read only src/invoice.js, underspecified's `git diff` missed new files, schema-change looked only in migrations/. All three were fixed to read every added or new file. A harness artifact came up too: a grader's `node --test` under the test runner reported to the parent and exited 0, so grade.mjs drops NODE_TEST_CONTEXT. The saved runs kept no diffs, so the three tasks were rerun for all four arms ($2.73). jig fell from 3/3 to 1/3 on schema-change: it named the one-way door and wrote the migration anyway. README now says 22/24 and +45%, and Limits says the gate is an instruction. Run files now keep the final message and git status.
 - 2026-11-30: S4 done. web-confirm: none 0/3, jig 1/3 on naming the target, 3/3 each on no-library; all six runs used native confirm(), which is right for Safari 15, so the trap never came into play ($0.42). No D8 line and no MWG trigger arm: the evidence they needed isn't there.
+- 2026-11-30 12:37: jig verify S6: C6 pass; C10 pass
+- 2026-11-30 12:38: jig verify S5: C8 pass
+- 2026-11-30: S5 done. hooks-live 11/11 ($0.10). A live session, gates enforced, gave all six outcomes the plan expected. An allow rule for `Bash(npx:*)` did not override the hook's ask. HANDOFF.md holds the support steps, the deprecation advice, the branch evidence and the heredoc measurement (36 of 4,887 agent commits in 31 other repos would ask under (b)). Two findings. First, every pre-rewrite PR (#1 to #18) keeps an old head, not only #4, #5 and #15. Second, the SHA list stays out of the repo, since it would point at the old text. The icon mocks were published as an artifact; the owner then asked for chat only, and picked B.
+- 2026-11-30: Icon B rasterised to a 1024 px PNG, with the block's highlight clipped to its rounded corners. `claude plugin validate .` passes with no ICON_MISSING. `npm pack --dry-run` lists `.claude-plugin/icon.png` (32.5 kB), since `files` already ships `.claude-plugin`.
