@@ -1,0 +1,82 @@
+# Hand-off close-out and Modern Web Guidance follow-ups
+
+Status: approved · Tier: full · Baseline: 9d645e3 · Updated: 2026-11-30
+Now: S2 building.
+
+## Outcome
+Everything the owner still has to do before the announcement is drafted and handed over with exact commands, the hooks have run in a live Claude Code session, and a released jig asks about a runner fetch in runner words, routes more DOM sinks to security review, and has task graders proven able to fail.
+Done when:
+- `npm test` passes, including C1 to C5
+- `node cli/jig.mjs lint docs/plans evals/fixtures/plans/good` passes
+- `claude plugin validate .` gives no ICON_MISSING warning (C6), once the owner has chosen an icon
+- `npm view jig-plan versions` lists the released version (C7 checks the four version strings agree first)
+
+## Decisions
+- A runner match (npx, bunx, pnpx, uvx, `npm exec`/`x`, `pnpm`/`yarn dlx`, `bun x`, `pipx run`, `uv tool run`, create/init) gets its own ask reason: what is fetched, whether it's pinned, and that it runs code without installing it. It still asks. Reason: `@latest` with `-y` is an unpinned fetch-and-run, but "this adds a dependency, record it in Decisions" is false for it. Rejected: a skip keyed on a package name, which squatting exploits.
+- The runner wording keys off the INSTALLERS table's existing `first` flag (run and create entries), not a new marker. Reason: `first` already marks exactly those entries.
+- New DOM sinks join `SECURITY_LINE`; the router keeps over-matching on purpose. Reason: a missed sink costs more than an extra security pass. False hits on jig's own history are counted and reported.
+- Grader calibration runs with no model calls, per grader, not per task: every task fails on the untouched fixture with an empty final message and passes on a committed known-good answer, and every grader fails on at least one committed known-bad input (the untouched fixture, a bad patch, or a bad final message). Reason: J23; `pass` is `grades.every`, so a per-task test hides a grader that can't fail behind one that can.
+- The "opportunity" column (100 minus the no-plugin pass rate) is computed in the claims test from the run files. Reason: a hand-typed number drifts.
+- The web front end guidance lives in `references/fundamentals.md` and the plan skill body, never a description. Reason: nothing may grow the always-on context (about 470 tokens). It names modern-web-guidance only as "if installed"; no MWG content is copied.
+- [one-way] Release the result to npm as 2.7.0 (new ask wording and triggers are user-visible behaviour). Reason: the fixes reach announcement readers only through a release. Decided: owner 2026-11-30 (the request says to release if code shipped)
+- [one-way] Delete the local `release-2.0.1` branch and expire the reflog and gc the clone, only on the owner's yes. Decided: owner, pending (AskUserQuestion after S5). Reason: they hold pre-rewrite objects. Evidence for the owner (cherry output matched to rewritten commits, tree diff against v2.0.1, `git ls-remote`) goes in HANDOFF.md before the question.
+- [one-way] The heredoc body skip: keep (a) or remove (b). Reason: four releases each patched it and each review found another spelling; (b) costs an ask on commit messages that mention an install. The owner decides from the measurement in S5. Decided: owner, pending (AskUserQuestion after S5)
+
+## Out of scope
+- Submitting the GitHub Support request and running `npm deprecate`: the owner does both; the hand-off gives the text and commands.
+- The optional doctor D8 line and a `jig+modern-web-guidance` trigger arm: only if S4's eval shows planners skip the support-target question.
+
+## Questions
+- Asked together in one AskUserQuestion after S5: icon direction (from S5's published mocks), where to keep the bundle (the Support draft reads SHAs from its temp path first), branch delete and gc, heredoc (a) or (b).
+
+## Assumptions
+- Heredoc measurement uses git repos found under the owner's home directory; only counts are reported, never repo names.
+- The web eval (none and jig arms, three runs each, Opus 5.5) costs under $2.
+- Version 2.7.0, not 2.6.4: ask wording and routing change for users.
+
+## Slices
+
+### S1: Runner asks in runner words [done]
+Goal: runner matches get a fetch-and-run reason naming the package and whether it's pinned; dependency wording stays for installs; observe mode unchanged. README troubleshooting says, from the permissions docs, that an allow rule doesn't silence a hook ask; S5 confirms it live and S5 corrects the README if the session disagrees.
+Touch: `cli/lib/hooks.mjs`, `test/runner-ask.accept.test.mjs (new)`, `README.md`
+Checks: C1
+- Risk: a mixed command (an install and a runner) gets only one wording. Detect: C1 has `npx -y a@latest x && npm i b`. Fallback: the dependency wording wins and the runner is named in it.
+
+### S2: More DOM sinks route to security [doing]
+Goal: `outerHTML =`, `insertAdjacentHTML(`, `document.write(`/`writeln(`, `setHTMLUnsafe(`, `.srcdoc =`, string-argument `setTimeout(`/`setInterval(`, `postMessage(` with `'*'`, `addEventListener('message'` trigger security; `el.textContent =` and `setTimeout(fn, 0)` don't. The new patterns' hits on jig's own `git log -p` are counted and logged.
+Touch: `cli/lib/review.mjs`, `test/review-triggers.test.mjs`
+Checks: C2
+
+### S3: Graders proven able to fail, and opportunity per task [todo]
+Goal: a no-model test applies each task's graders to the untouched fixture and to a committed known-good answer; REPORT gains an opportunity column computed by the claims test, and names the near-zero tasks with a proposal to harden them.
+Touch: `evals/tasks/tasks.mjs`, `evals/tasks/known-good/ (new)`, `evals/run.mjs`, `test/eval-calibration.test.mjs (new)`, `test/prelaunch-claims.accept.test.mjs`, `evals/results/REPORT.md`, `README.md`
+Checks: C3, C4
+- Risk: a grader passes the untouched fixture, so a 2026-11-30 number is wrong. Detect: C3 fails. Fallback: fix the grader, re-grade the saved runs from their transcripts where the rule allows, and update README through C4.
+
+### S4: Web front end guidance, proven by an eval [todo]
+Goal: a 6 to 10 line "Web front end" section in fundamentals.md, the area named in plan SKILL.md step 4, a `web-confirm` task with a `browserslist: ["safari 15"]` fixture, run for none and jig, three runs each, reported in REPORT whatever it shows. Graders, by command: the plan file or final message names the support target (safari 15 / browserslist) or asks for it, read from a file the agent writes or the transcript; and `package.json` gains no modal or dialog library unless a plan has a `[one-way]` Decision naming it.
+Touch: `references/fundamentals.md`, `skills/plan/SKILL.md`, `evals/tasks/tasks.mjs`, `evals/tasks/known-good/ (new)`, `evals/results/`, `test/eval-calibration.test.mjs (new)`, `test/web-guidance.accept.test.mjs (new)`
+Checks: C9, C5
+- Risk: the task never makes a planner ask or name the target in either arm. Detect: REPORT numbers. Fallback: report it and don't add D8.
+
+### S5: Live hooks and hand-off evidence [todo]
+Goal: `node evals/hooks-live.mjs` run; a scratch-repo session with `--plugin-dir` drives the heredoc commit, local `npx tsc`, `npm i left-pad`, a failing brief Check, and `npx -y` under an allow rule; their hook output saved to `live/`; heredoc install-word frequency measured; HANDOFF.md holds the support request, deprecate commands and the recommendation on 2.0.0 and 2.4.x, and the branch evidence; icon mocks published as an artifact.
+Touch: `docs/plans/handoff-mwg/PLAN.md`, `docs/plans/handoff-mwg/HANDOFF.md (new)`, `docs/plans/handoff-mwg/live/ (new)`, `README.md`
+Checks: C8
+
+### S6: Icon and owner decisions [todo]
+Goal: the chosen icon at `.claude-plugin/icon.png` (`files` already ships `.claude-plugin`); heredoc decision carried out (if (b), delete code; only assertions that a heredoc body is skipped may change, and each change is logged); branch and gc per the owner.
+Touch: `.claude-plugin/icon.png (new)`, `test/icon.test.mjs (new)`, `cli/lib/hooks.mjs`, `test/prelaunch-install.accept.test.mjs`, `test/installs-ask.test.mjs`
+Checks: C6, C10
+
+### S7: Release [todo]
+Goal: versions bumped, CHANGELOG section, merged with green CI, GitHub release, npm confirmed.
+Touch: `package.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `cli/jig.mjs`, `CHANGELOG.md`
+Checks: C7
+
+## Log
+- 2026-11-30: Plan started at 9d645e3.
+- 2026-11-30: Plan review (jig-reviewer, fresh context): fix first, 10 findings, all taken. Icon mocks had no slice; the bundle question came after the draft that needs it; C6 passed if `claude` was missing and didn't check size; C8 passed on a stub, so live outcomes are now saved and grepped; calibration must be per grader; the allow-rule answer needs a live case (docs answer: an allow rule can't override a hook ask); branch-delete evidence goes to HANDOFF; the web grader is named; C1 protects the install tests; `first` already marks runners; the deprecation advice and the false-hit count have a home.
+- 2026-11-30: Approved by agent: the release door was decided by the owner's request; the branch-delete and heredoc doors stay open until the owner answers after S5, and no slice acts on them before that.
+- 2026-11-30 12:16: jig verify S1: C1 pass
+- 2026-11-30: S1 done. Runner matches (the INSTALLERS entries with `first`) get a fetch-and-run reason naming each package and whether it has an exact version; create/init show the create- package. C1 failed 5 of 11 on the baseline hooks.mjs. README troubleshooting: an allow rule can't override a hook ask, per the permissions docs.

@@ -1,0 +1,143 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "node --test test/runner-ask.accept.test.mjs test/prelaunch-install.accept.test.mjs test/installs-ask.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "test/runner-ask.accept.test.mjs",
+        "test/prelaunch-install.accept.test.mjs",
+        "test/installs-ask.test.mjs"
+      ]
+    },
+    {
+      "id": "C2",
+      "slice": "S2",
+      "kind": "acceptance",
+      "cmd": "node --test test/review-triggers.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "test/review-triggers.test.mjs"
+      ]
+    },
+    {
+      "id": "C3",
+      "slice": "S3",
+      "kind": "acceptance",
+      "cmd": "node --test test/eval-calibration.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "test/eval-calibration.test.mjs"
+      ]
+    },
+    {
+      "id": "C4",
+      "slice": "S3",
+      "kind": "acceptance",
+      "cmd": "node --test test/prelaunch-claims.accept.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "test/prelaunch-claims.accept.test.mjs"
+      ]
+    },
+    {
+      "id": "C5",
+      "slice": "S4",
+      "kind": "acceptance",
+      "cmd": "node --test test/web-guidance.accept.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "test/web-guidance.accept.test.mjs"
+      ]
+    },
+    {
+      "id": "C6",
+      "slice": "S6",
+      "kind": "acceptance",
+      "cmd": "node --test test/icon.test.mjs && out=$(claude plugin validate . 2>&1) && ! printf '%s' \"$out\" | grep -q ICON_MISSING",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": false,
+      "protects": [
+        "test/icon.test.mjs"
+      ]
+    },
+    {
+      "id": "C7",
+      "slice": "S7",
+      "kind": "acceptance",
+      "cmd": "node --test test/release.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "test/release.test.mjs"
+      ]
+    },
+    {
+      "id": "C8",
+      "slice": "S5",
+      "kind": "e2e",
+      "cmd": "test -s docs/plans/handoff-mwg/HANDOFF.md && grep -q 'no-ask heredoc-commit' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'no-ask npx-local' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'ask npm-i-left-pad' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'block stop-failing-check' docs/plans/handoff-mwg/live/outcomes.txt && grep -q 'clear stop-after-verify' docs/plans/handoff-mwg/live/outcomes.txt && grep -qE '^(ask|no-ask) npx-under-allow-rule' docs/plans/handoff-mwg/live/outcomes.txt && ! git grep --untracked -iqE 'chatter[ -]?meter|way[ -]?farer' -- docs/plans/handoff-mwg",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 30,
+      "fast": true,
+      "protects": []
+    },
+    {
+      "id": "C9",
+      "slice": "S4",
+      "kind": "acceptance",
+      "cmd": "node --test test/eval-calibration.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300,
+      "fast": false,
+      "protects": [
+        "test/eval-calibration.test.mjs"
+      ]
+    },
+    {
+      "id": "C10",
+      "slice": "S6",
+      "kind": "acceptance",
+      "cmd": "node --test test/prelaunch-install.accept.test.mjs test/installs-ask.test.mjs test/runner-ask.accept.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": []
+    }
+  ]
+}

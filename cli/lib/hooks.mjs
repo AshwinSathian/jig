@@ -499,7 +499,7 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
           const name = t.replace(/^['"(`]+|['")`;]+$/g, '');
           if (!name) continue;
           if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
-          found.push({ eco, name });
+          found.push({ eco, name, ...(first ? { run: tool === CREATE_VERBS ? 'create' : 'run' } : {}) });
           // `a;` ends the command too: judge what follows on its own.
           if (/(?:;|&&|\|\|)['"]?$/.test(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
           if (first) break;
@@ -653,8 +653,32 @@ export function preBash(input) {
     const seg = commitSegment(cmd);
     return seg ? commitGate(input, root, seg) : null;
   }
-  const names = pkgs.map((p) => `${p.name} (${p.eco})`).join(', ');
-  return ask('install', `jig: this adds ${names}. A new dependency is a one-way door: check that the name is the real package (hallucinated names get registered by attackers), its age and downloads${activePlans(root).length ? ", and record it in the plan's Decisions" : ''}.`);
+  return ask('install', installReason(pkgs, activePlans(root).length > 0));
+}
+
+// A runner (npx, dlx, uvx, create) fetches code and runs it without adding
+// it to the repo, so it isn't a dependency decision; say what it is instead.
+// It still asks: an unpinned fetch runs whatever is published right now.
+const PINNED = /(?:@|==)v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$/;
+function shown(p) {
+  if (p.run !== 'create') return p.name;
+  // `npm init vite` runs create-vite; `@scope/x` runs @scope/create-x.
+  const m = p.name.match(/^(@[^/]+)(?:\/(.+))?$/);
+  return m ? `${m[1]}/create${m[2] ? `-${m[2]}` : ''}` : `create-${p.name}`;
+}
+export function installReason(pkgs, planActive) {
+  const label = (p) => `${shown(p)} (${p.eco})`;
+  const adds = pkgs.filter((p) => !p.run);
+  const runs = pkgs.filter((p) => p.run);
+  const check = 'check that the name is the real package (hallucinated names get registered by attackers), its age and downloads';
+  const out = [];
+  if (adds.length) out.push(`this adds ${adds.map(label).join(', ')}. A new dependency is a one-way door: ${check}${planActive ? ", and record it in the plan's Decisions" : ''}.`);
+  if (runs.length) {
+    const loose = runs.filter((p) => !PINNED.test(p.name));
+    const pin = loose.length ? `${loose.map(shown).join(', ')} ${loose.length > 1 ? 'are' : 'is'} not pinned (no exact version), so it runs whatever is published now` : 'It is pinned to an exact version';
+    out.push(`this fetches and runs ${runs.map(label).join(', ')} without adding it to the repo. ${pin}. Before approving, ${check}.`);
+  }
+  return `jig: ${out.join(' Also, ')}`;
 }
 
 // The reason when a plan's last Log entry is `Blocked: <reason>`: the
