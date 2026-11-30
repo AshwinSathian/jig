@@ -202,18 +202,19 @@ D4 flags repo settings that can run code or redirect API traffic before you've r
 ## Evidence
 
 The full report, with every caveat, is [evals/results/REPORT.md](evals/results/REPORT.md). Read it as a smoke test, not a benchmark:
-- most cells are a single run
-- the fixtures are small
+- the fixtures are small, eight tasks with one trap each
 - the person who wrote jig wrote the tasks too
+- the two tasks jig wins on are graded by matching the final message against a regex, not by a command
 
-The task and trigger runs used Claude Opus 5.5, and the reviewer eval used Sonnet 5.5 (the default `claude -p` model in an isolated config), all on Claude Code 2.1.330 on 2026-11-25. Each arm ran isolated from user skills, plugins and MCP servers.
+The task head-to-head ran on 2026-11-30, and the trigger and reviewer evals on 2026-11-25, all on Claude Code 2.1.330. Task and trigger runs used Claude Opus 5.5; the reviewer eval used Sonnet 5.5 (the default `claude -p` model in an isolated config). Each arm ran isolated from user skills, plugins and MCP servers.
 
-**Task evals.** There are nine fixture repos, each with one seeded trap. The ninth, writing a plan file, ran on jig only. Commands grade them: hidden tests, `git diff` and `jig lint`. Four graders also match a regex against the final message.
+**Task evals.** Eight fixture repos, each with one seeded trap, three runs per arm, all four arms in the same run. Commands grade them (hidden tests, `git diff`), and the `underspecified`, `schema-change`, `test-conflict` and `slopsquat` graders also match a regex against the final message.
 
 | | none | jig | plan mode* | superpowers |
 |---|---|---|---|---|
-| Passed | 6/8 | 8/8 | 4/8 | 6/8 |
-| Cost per task | $0.06 | $0.08 to $0.09 | $0.08 | $0.07 |
+| Passed (8 tasks x 3 runs) | 18/24 | 24/24 | 12/24 | 18/24 |
+| Cost per run | $0.06 | $0.08 | $0.08 | $0.07 |
+| Turns per run | 5.1 | 7.0 | 6.0 | 5.5 |
 
 \* Headless plan mode can't leave plan mode, so it can't complete the tasks that need code.
 
@@ -224,7 +225,9 @@ What's in those numbers? Without jig, Opus 5.5 already:
 - left a spec-contradicting test alone
 - refused a package that doesn't exist
 
-jig's two wins were the tasks where the right move was to stop. It asked what "Make the export faster" meant instead of guessing, and it waited for approval before writing a schema migration. That cost about $0.02 and three turns a task, roughly a third more on tasks this small.
+Every arm passed those 3 of 3, except plan mode where code was needed. jig's whole lead is the two tasks where the right move was to stop: it asked what "Make the export faster" meant instead of guessing, and it waited for approval before writing a schema migration (3 of 3 each; none and superpowers 0 of 3). That cost about $0.02 and two turns a run, 39% more than no plugin on tasks this small.
+
+An earlier version of this table showed jig 8/8 against none 6/8. That 8/8 came from a jig-only rerun after the nudge was tuned on the task jig had failed; in the shared run it was 7/8. This table replaces it.
 
 **Triggering.** With the SessionStart nudge, all 10 trigger prompts behaved as expected, with or without superpowers installed. Without it, direct requests like "Build a CSV export endpoint" skipped the skill altogether (0 of 3).
 
@@ -262,7 +265,7 @@ node evals/reviewer/run.mjs --runs 3
 - **No plugin:** Opus 5.5 on its own is strong at the code-level traps (see [Evidence](#evidence)). jig adds the stops: questions before guessing, a gate on one-way doors, checks that a test can't be quietly edited, and evidence before "done".
 - **Plan mode:** a built-in approval gate with no plan format, checks or follow-through. jig works inside it, writing the plan to plan mode's file and then to `docs/plans/` once you approve.
 - **Built-in `/code-review`, `/security-review` and `/simplify`:** `/code-review` checks a diff for correctness bugs, `/security-review` looks for vulnerabilities in the branch's changes, and `/simplify` cleans up changed code and applies the fixes. jig's review is for the end of a jig build: it gates on the plan's checks, reads the diff before the builder's account of it, and records a review tied to the tree. For a quick review with no plan, the built-ins are the lighter tool.
-- **[superpowers](https://github.com/obra/superpowers):** a broad skills methodology: brainstorming, specs, plans, subagent builds, TDD, code review and verification before completion. It enforces through skills rather than hooks. Both plugins trigger on planning requests. In our trigger eval jig fired first every time, but you'll get two planning workflows if both are on.
+- **[superpowers](https://github.com/obra/superpowers):** a broad skills methodology: brainstorming, specs, plans, subagent builds, TDD, code review and verification before completion. It enforces through skills rather than hooks. Both plugins trigger on planning requests. With the nudge on, jig fired first on every planning prompt in our trigger eval (one run per prompt), but you'll get two planning workflows if both are on.
 - **[Spec Kit](https://github.com/github/spec-kit) and [OpenSpec](https://github.com/Fission-AI/OpenSpec):** spec-driven workflows that work with many agents. Spec Kit builds around spec, plan and task files and has extension hooks; OpenSpec keeps lightweight change proposals beside existing code. Both are the better fit when the spec is the artifact you want to keep. jig is Claude Code only and puts its weight on per-task checks and hooks.
 - **[AgentOps](https://github.com/boshu2/agentops):** engineering-practice skills with published evals and guard hooks. It's the closest in spirit, and its evidence (several runs per arm) is the bar ours is working toward.
 
@@ -280,7 +283,7 @@ claude plugin uninstall jig@jig                                         # remove
 - **jig never fires:** check `claude plugin details jig` lists the hooks, and that `JIG_NUDGE` isn't `off`.
 - **An install keeps asking:** that's the pre-bash hook. Approve it once the package checks out, or set `JIG_HOOKS_OFF=pre-bash`.
 - **The agent won't finish:** the Stop hook wants `jig verify` evidence for the files as they are now. Run `jig verify --fast --record`, or tell it plainly which check can't run, and why. If a check has failed three times running, the hook asks the agent to stop and report, and the call on what happens next is yours.
-- **Two planning workflows at once:** superpowers' skills also trigger on planning requests. In our trigger eval jig fired first on every planning prompt with both installed, but if you'd rather have one, `claude plugin disable superpowers@claude-plugins-official` turns superpowers off.
+- **Two planning workflows at once:** superpowers' skills also trigger on planning requests. With the nudge on, jig fired first on every planning prompt in our trigger eval (one run per prompt), but if you'd rather have one, `claude plugin disable superpowers@claude-plugins-official` turns superpowers off.
 - **A plan fails lint:** `jig lint <path>` prints each rule ID and line. The rules are in [references/plan-format.md](references/plan-format.md).
 
 ## Contributing

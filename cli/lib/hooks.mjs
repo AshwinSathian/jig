@@ -358,14 +358,17 @@ const INERT_GIT = new Set(['commit', 'log', 'grep', 'show', 'diff', 'status']);
 const GIT_FLAG = /^(?:-(?:[mnaiqsFlwcE]+|\d+)|--(?:message|grep|oneline|stat|all|format|pretty|since|until|author|no-edit|amend|name-only|name-status|max-count|quiet|signoff|fixed-strings|ignore-case|line-number|count|files-with-matches|word-regexp|extended-regexp|short|porcelain|cached|staged)(?:=.*)?)$/;
 export function inertCommand(cmd) {
   if (/\$\(|`|<\(|>\(/.test(cmd)) return false;
+  if (/\$'/.test(cmd)) return false; // ANSI-C quoting: escapes jig doesn't decode
   return shellSegments(cmd).every((seg) => {
-    const w = seg.split(/\s+/);
+    // Quotes and backslashes removed, as the shell would: `""-O`, `\-O` and
+    // `'-'O` are all -O.
+    const w = seg.split(/\s+/).map((t) => t.replace(/['"\\]/g, ''));
     // Options that start a program: git grep's pager, rg's preprocessor and
     // hostname helper.
     // git takes abbreviated and grouped options (`--open-f`, `-nO`), so its
     // flags come from an allowlist too: anything else keeps the scan.
-    if (w[0] === 'git') return INERT_GIT.has(w[1]) && w.slice(2).every((t) => !/^['"]?-/.test(t) || GIT_FLAG.test(t.replace(/^['"]/, '')));
-    if (w[0] === 'rg' && w.some((t) => /^['"]?--(?:pre|hostname-bin)/.test(t))) return false;
+    if (w[0] === 'git') return INERT_GIT.has(w[1]) && w.slice(2).every((t) => !t.startsWith('-') || GIT_FLAG.test(t));
+    if (w[0] === 'rg' && w.some((t) => /^--(?:pre|hostname-bin)/.test(t))) return false;
     return INERT.has(w[0]);
   });
 }

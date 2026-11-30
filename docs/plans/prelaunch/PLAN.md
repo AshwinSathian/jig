@@ -1,7 +1,7 @@
 # Pre-announcement fixes
 
 Status: building · Tier: full · Baseline: 89b3d46 · Updated: 2026-11-30
-Now: S1 to S3 done; S4 eval running; S5 next.
+Now: S1 to S5 done; S6 in progress (PR, merge, history rewrite, release).
 
 ## Outcome
 A stranger who installs jig 2.6.0 from the announcement gets no false install asks on ordinary commands, a `jig new` plan that lints, and a Stop gate that covers brief plans. Every number and citation in the README matches the raw data or source. No private organisation's name is in the tree or in the rewritten history.
@@ -54,18 +54,18 @@ Goal: J25 and the placeholder rules, drafts in `jig status`, unknown flags and `
 Touch: `cli/lib/lint.mjs`, `cli/lib/scaffold.mjs`, `cli/lib/status.mjs`, `cli/lib/verify.mjs`, `cli/lib/review.mjs`, `cli/lib/observe.mjs`, `cli/lib/doctor.mjs`, `cli/jig.mjs`, `references/plan-format.md`, `test/prelaunch-cli.accept.test.mjs (new)`, `test/lint.test.mjs`
 Checks: C3
 
-### S4: A like-for-like task eval [doing]
+### S4: A like-for-like task eval [done]
 Goal: one run of all four arms, three runs each, on the S1 to S3 working tree, with its JSON in evals/results. REPORT says which code it ran: the S1 to S3 tree before the review's hook fixes, which no task exercises.
 Touch: `evals/results/`
 Checks: C4
 - Risk: an arm errors or the budget runs out mid-run. Detect: C4 counts 24 results per arm. Fallback: rerun the missing arm only, and say so in REPORT.
 
-### S5: Claims match the data [todo]
+### S5: Claims match the data [done]
 Goal: README, REPORT, design.md, SECURITY.md, references and CHANGELOG restate every number, citation and comparison from the review; the CLI table is complete; plugin.json declares no network hosts. C5 computes the README eval table from the S4 JSON and compares.
 Touch: `README.md`, `evals/results/`, `docs/design.md`, `SECURITY.md`, `references/security.md`, `references/sizing.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `scripts/readme-run.mjs`, `.claude-plugin/`, `package.json`, `cli/jig.mjs`, `test/prelaunch-claims.accept.test.mjs (new)`
 Checks: C5
 
-### S6: Scrub, rewrite and release [todo]
+### S6: Scrub, rewrite and release [doing]
 Goal: names gone from tree, history, release notes and PR text; Baseline lines remapped to the new SHAs from filter-repo's commit-map; 2.6.0 tagged and published. Rewrite only after S1 to S5 are reviewed and merged.
 Touch: `docs/`, `CHANGELOG.md`
 Checks: C6
@@ -77,3 +77,7 @@ Checks: C6
 - 2026-11-30: Plan review (jig-reviewer, fresh context): fix first, 9 findings, all taken. `&` and `|&` didn't split segments, so `echo hi & npm i x` passed as inert; `git grep -O`, `rg --hostname-bin` start programs; the subcommand scan stopped at flag values (`npm --prefix test i x`); brief Checks had no freeze; release notes and PR text still held a name; the rewrite orphans Baseline SHAs; C4 counted killed runs; localBin walked past npm's local prefix and accepted directories; C5 must compute, not grep. Each is now a C1/C2 case or a slice goal.
 - 2026-11-30: Approved by agent under the owner's instruction to plan, review and ship; the two one-way doors were decided by the owner. S1 to S3 built before approval; their acceptance tests were written first and failed first on 89b3d46.
 - 2026-11-30 10:30: jig verify: C1 pass; C2 pass; C3 pass
+- 2026-11-30 10:57: jig verify: C1 pass; C2 pass; C3 pass; C4 pass; C5 pass
+- 2026-11-30: Commit security review (security-guidance plugin) found four more ways past the install gate in S1's code: a non-install first npm hid a later one in a quoted payload; git's abbreviated, grouped and quoted options reached `-O`; the local-bin skip trusted subshells, `env -C` and nested shells. Fixed with per-occurrence tool checks, a git flag allowlist on de-quoted tokens, `$'` failing closed, and an allowlist of first words for the local-bin skip. Each case is in C1.
+- 2026-11-30: S4 done. 96 runs; 44 in the first file never reached the model ($0.00, one turn, the last four tasks) and were rerun for every arm at -j 3. Head to head: jig 24/24, none 18/24, superpowers 18/24, plan mode 12/24; jig +39% cost, +1.9 turns. $6.91 counted.
+- 2026-11-30: S5 done. README table and overhead come from the S4 files (C5 recomputes them). The icon was dropped from S5: the plugin directory takes it once, so it's the owner's call. plugin.json declares `network.hosts: []`.
