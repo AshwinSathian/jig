@@ -450,12 +450,17 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
   // multi-line payload (`bash -c 'echo hi<newline>npm i x'`). A heredoc body
   // is skipped only when `cat` or `tee` reads it (`git commit -m "$(cat
   // <<'EOF' ...)"`); a body fed to a shell or interpreter is read.
+  // Two heredoc openers on one physical line of the raw command (even in
+  // different segments: `bash <<A; cat <<B`) leave body ownership to the
+  // shell's queue, so no body is skipped anywhere in the command.
+  // Counted as raw `<<` (not `<<<`, not a shift), whatever follows it.
+  const mayskip = !command.split('\n').some((l) => (l.match(/(?<![\w)$<])<<(?!<)/g) ?? []).length > 1);
   for (const seg of shellSegments(command)) {
     let skipUntil = null;
     for (const line of seg.replace(/\\\n/g, ' ').split('\n')) {
       if (skipUntil !== null) { if (line.trim() === skipUntil) skipUntil = null; continue; }
       const h = line.match(HEREDOC);
-      if (h && readsBody(line, h)) skipUntil = h[2];
+      if (h && mayskip && readsBody(line, h)) skipUntil = h[2];
       for (const { re, eco, first, tool } of INSTALLERS) {
         let m = line.match(re);
         // Each npm/pnpm/yarn/bun in the line is judged on its own, so

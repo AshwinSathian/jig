@@ -140,6 +140,8 @@ test('review round 2: what 2.5.0 asked about still asks', () => {
     'cat <<EOF > run.sh; sh run.sh\nnpm i left-pad\nEOF',
     'tee run.sh <<EOF\nnpm i left-pad\nEOF',
     'cat <<A; bash <<B\nx\nA\nnpm i left-pad\nB',
+    'bash <<A; cat <<B\nnpm i left-pad\nA\nx\nB',
+    'bash <<A && cat <<B\nnpm i left-pad\nA\nx\nB',
   ]) assert.equal(asks(dir, cmd), true, cmd);
   for (const cmd of ['bash <<EOF\nnpm i left-pad\nEOF', "node <<'EOF'\nrequire('child_process').execSync('npm i left-pad')\nEOF", 'echo $((1<<2))\nnpm i left-pad', 'npx --no --yes left-pad', 'npm exec --no --yes -- left-pad', 'npm i $PKG'])
     assert.equal(asks(dir, cmd), true, cmd);

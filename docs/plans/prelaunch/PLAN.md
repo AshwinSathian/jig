@@ -1,7 +1,7 @@
 # Pre-announcement fixes
 
-Status: building · Tier: full · Baseline: 48db787 · Updated: 2026-11-30
-Now: S1 to S5 done; S6 in progress (PR, merge, history rewrite, release).
+Status: shipped · Tier: full · Baseline: 48db787 · Updated: 2026-11-30
+Now: shipped as 2.6.0 and 2.6.1; hand-off items with the owner.
 
 ## Outcome
 A stranger who installs jig 2.6.0 from the announcement gets no false install asks on ordinary commands, a `jig new` plan that lints, and a Stop gate that covers brief plans. Every number and citation in the README matches the raw data or source. No private organisation's name is in the tree or in the rewritten history.
@@ -65,7 +65,7 @@ Goal: README, REPORT, design.md, SECURITY.md, references and CHANGELOG restate e
 Touch: `README.md`, `evals/results/`, `docs/design.md`, `SECURITY.md`, `references/security.md`, `references/sizing.md`, `CHANGELOG.md`, `CONTRIBUTING.md`, `scripts/readme-run.mjs`, `.claude-plugin/`, `package.json`, `cli/jig.mjs`, `test/prelaunch-claims.accept.test.mjs (new)`
 Checks: C5
 
-### S6: Scrub, rewrite and release [doing]
+### S6: Scrub, rewrite and release [done]
 Goal: names gone from tree, history, release notes and PR text; Baseline lines remapped to the new SHAs from filter-repo's commit-map; 2.6.0 tagged and published. Rewrite only after S1 to S5 are reviewed and merged.
 Touch: `docs/`, `CHANGELOG.md`
 Checks: C6
@@ -93,4 +93,5 @@ Checks: C6
 - 2026-11-30 11:39: jig verify: C1 pass; C2 pass; C3 pass; C5 pass
 - 2026-11-30: PR #17 merged (CI green on Node 20, 22, 24). Force-push of the rewrite refused by main's branch protection; owner chose to lift it briefly. Before that, a commit security review of 5fe8895: the heredoc reader allowlist accepted any prefix (`bash -c "$(cat <<EOF...)"`, `cat <<EOF | sh`), the delimiter could run into the next word, and cargo `--git` hid its URL. The `<<` owner must now be exactly cat, tee or a `-F -` git commit or gh, nothing may follow it on the line, a `$(cat <<` counts only inside git commit or gh, and `--git` is reported.
 - 2026-11-30: History rewritten with git filter-repo (text and messages), force-pushed main and all tags with main's protection lifted and then restored (identical settings checked by diff); merged branches deleted; backup bundle of the old history kept in the session scratchpad. Baselines and commit references in plans and CHANGELOG remapped from filter-repo's commit-map (70 references). Commit security review of 23e3969: heredoc bodies written to a file, two openers on a line and `cargo --git=URL` fixed.
+- 2026-11-30: v2.6.0 released (GitHub release; publish workflow). A commit security review then found `bash <<A; cat <<B` handed bash's body to cat's skip: the per-line opener count missed `<<A;`. Any raw line with two `<<` now disables body skipping for the command. Shipped as 2.6.1.
 

@@ -1,5 +1,9 @@
 # Changelog
 
+## 2.6.1 (2026-11-30)
+
+- **Heredoc bodies are skipped less.** When one line of a command opens two heredocs, even in different segments (`bash <<A; cat <<B`), the shell queues the bodies, so jig skips none of them. In 2.6.0 the body bash ran could be skipped as cat's. A cat or tee body is also skipped only when it goes to stdout or `/dev/null`, since a body written to a file can be run later in the same command. `cargo install --git=URL` reports the URL.
+
 ## 2.6.0 (2026-11-30)
 
 Fixes from a pre-announcement review: what a first-time user hits, and claims the data didn't back.
