@@ -1,6 +1,6 @@
 # README: a real run, and the gaps
 
-Status: shipped · Tier: brief · Baseline: 7b15b19 · Updated: 2026-11-26
+Status: shipped · Tier: brief · Baseline: d351d4d · Updated: 2026-11-26
 Now: Done on branch `readme`, stacked on `review-loop`. A PR waits for PR #7.
 
 ## Outcome
@@ -38,7 +38,7 @@ Touch: `README.md`
 Checks: `npm test`
 
 ## Log
-- 2026-11-26: Plan started at 7b15b19.
+- 2026-11-26: Plan started at d351d4d.
 - 2026-11-26: Approved by agent; no gate applied (brief tier, no one-way doors, no open questions). The owner chose a README over a site.
 - 2026-11-26: Scope change in S1: the first generated run showed `jig verify` recording `}` as why a `node --test` check failed, because the deciding line was the last non-empty line. `lastLine` in cli/lib/verify.mjs now skips brace-only lines, stack frames and indented properties. `test/deciding-line.test.mjs` failed before the change and passes after. Added to Touch with CHANGELOG.md.
 - 2026-11-26: Two traps fixed in the script. Under `npm test`, the fixture's `node --test` inherited `NODE_TEST_CONTEXT` and passed as a subtest, so the script drops it. `jig new` writes today's date, which would change the tree hash daily, so the script pins it.

