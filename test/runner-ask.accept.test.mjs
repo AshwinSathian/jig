@@ -40,7 +40,7 @@ test('an unpinned runner asks with fetch-and-run wording, not dependency wording
     assert.match(r, /fetches and runs/, cmd);
     assert.ok(r.includes(name), `${cmd} names ${name}: ${r}`);
     assert.match(r, /without adding it to the repo/, cmd);
-    assert.match(r, /not pinned/, cmd);
+    assert.match(r, /no exact version jig can confirm/, cmd);
     assert.doesNotMatch(r, /one-way door|Decisions|this adds/, cmd);
   }
 });
@@ -49,11 +49,22 @@ test('an exact version is reported as pinned', () => {
   for (const cmd of ['npx foo@1.2.3', 'pnpm dlx @scope/x@2.0.0', 'uvx ruff@0.6.1 check', 'uvx ruff==0.6.1 check']) {
     const r = reason(run(cmd).out);
     assert.match(r, /fetches and runs/, cmd);
-    assert.doesNotMatch(r, /not pinned/, cmd);
-    assert.match(r, /pinned/, cmd);
+    assert.doesNotMatch(r, /no exact version/, cmd);
+    assert.match(r, /names an exact version/, cmd);
   }
   // A range or a tag is not a pin.
-  for (const cmd of ['npx foo@^1.2.3', 'npx foo@next', 'npx foo@1']) assert.match(reason(run(cmd).out), /not pinned/, cmd);
+  for (const cmd of ['npx foo@^1.2.3', 'npx foo@next', 'npx foo@1']) assert.match(reason(run(cmd).out), /no exact version jig can confirm/, cmd);
+  // A flag that can change the source, or a non-registry spec, is never called pinned.
+  for (const cmd of ['npx -p evil@latest foo@1.2.3', 'npx --registry=https://evil.example foo@1.2.3', 'uvx --from git+https://x/y ruff@0.6.1', 'npx github:a/b@1.2.3', 'npx https://x/y@1.2.3', 'pnpm dlx --package=evil x@1.0.0'])
+    assert.match(reason(run(cmd).out), /no exact version jig can confirm/, cmd);
+});
+
+test('create of a non-registry spec is shown as written', () => {
+  for (const cmd of ['npm init github:evil/thing', 'npm create https://x.example/t.tgz', 'yarn create git+https://x/y.git']) {
+    const r = reason(run(cmd).out);
+    assert.match(r, /not a registry name/, cmd);
+    assert.doesNotMatch(r, /create-(github|\.|git)/, cmd);
+  }
 });
 
 test('create and init name the create- package they run', () => {

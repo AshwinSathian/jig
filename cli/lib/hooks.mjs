@@ -481,15 +481,16 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
         const takes = TAKES_VALUE[eco === 'npm' && m[1] ? m[1] : eco] ?? [];
         const toks = rest.trim().split(/\s+/).filter(Boolean);
         let flagged = false;
+        const flags = [];
         for (let i = 0; i < toks.length; i++) {
           const t = toks[i];
           // Only npm documents --no / --no-install as "never fetch".
           if (runner && ['npx', 'npm'].includes(runner) && NO_FETCH.has(t) && !toks.slice(i + 1).some((x) => x === '--yes' || x === '-y')) break;
-          if (takes.includes(t)) { i++; flagged = true; continue; }
+          if (takes.includes(t)) { flags.push(t); i++; flagged = true; continue; }
           if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
           // A git source given as --git=URL is what gets installed.
         if (eco === 'crates' && /^--git=/.test(t)) { found.push({ eco, name: t.slice(6) }); continue; }
-        if (t.startsWith('-')) { flagged = true; continue; }
+        if (t.startsWith('-')) { flags.push(t); flagged = true; continue; }
           // A shell operator inside a quoted payload ends this command; the rest
           // is judged as a command line of its own.
           if ([';', '&&', '||', '|', '&'].includes(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
@@ -499,7 +500,7 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
           const name = t.replace(/^['"(`]+|['")`;]+$/g, '');
           if (!name) continue;
           if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
-          found.push({ eco, name, ...(first ? { run: tool === CREATE_VERBS ? 'create' : 'run' } : {}) });
+          found.push({ eco, name, ...(first ? { run: tool === CREATE_VERBS ? 'create' : 'run', flags } : {}) });
           // `a;` ends the command too: judge what follows on its own.
           if (/(?:;|&&|\|\|)['"]?$/.test(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
           if (first) break;
@@ -659,12 +660,23 @@ export function preBash(input) {
 // A runner (npx, dlx, uvx, create) fetches code and runs it without adding
 // it to the repo, so it isn't a dependency decision; say what it is instead.
 // It still asks: an unpinned fetch runs whatever is published right now.
-const PINNED = /(?:@|==)v?\d+\.\d+\.\d+(?:[-+][\w.]+)?$/;
+// Pinned only from an allowlist: the whole token is a plain registry name
+// with an exact x.y.z version, and every flag before it is one that can't
+// change what is fetched (-y). Any other flag (-p, --from, --registry), a
+// URL, git or path spec, a range or a tag: not shown as pinned.
+const PINNED = /^(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*(?:@|==)\d+\.\d+\.\d+(?:-[\w.]+)?$/i;
+const SAFE_RUN_FLAGS = new Set(['-y', '--yes', '-q', '--quiet']);
+const pinned = (p) => PINNED.test(p.name) && (p.flags ?? []).every((f) => SAFE_RUN_FLAGS.has(f));
+// A bare npm name (optional scope, optional version): what create/init runs.
+const NPM_NAME = /^(?:(@[a-z0-9][\w.-]*)(?:\/([a-z0-9][\w.-]*))?|([a-z0-9][\w.-]*))(@[\w.^~<>=-]+)?$/i;
 function shown(p) {
   if (p.run !== 'create') return p.name;
   // `npm init vite` runs create-vite; `@scope/x` runs @scope/create-x.
-  const m = p.name.match(/^(@[^/]+)(?:\/(.+))?$/);
-  return m ? `${m[1]}/create${m[2] ? `-${m[2]}` : ''}` : `create-${p.name}`;
+  // Anything else (a URL, git or path source) is shown as written.
+  const m = p.name.match(NPM_NAME);
+  if (!m) return `${p.name} (not a registry name)`;
+  const [, scope, sub, bare, ver = ''] = m;
+  return scope ? `${scope}/create${sub ? `-${sub}` : ''}${ver}` : `create-${bare}${ver}`;
 }
 export function installReason(pkgs, planActive) {
   const label = (p) => `${shown(p)} (${p.eco})`;
@@ -674,8 +686,8 @@ export function installReason(pkgs, planActive) {
   const out = [];
   if (adds.length) out.push(`this adds ${adds.map(label).join(', ')}. A new dependency is a one-way door: ${check}${planActive ? ", and record it in the plan's Decisions" : ''}.`);
   if (runs.length) {
-    const loose = runs.filter((p) => !PINNED.test(p.name));
-    const pin = loose.length ? `${loose.map(shown).join(', ')} ${loose.length > 1 ? 'are' : 'is'} not pinned (no exact version), so it runs whatever is published now` : 'It is pinned to an exact version';
+    const loose = runs.filter((p) => !pinned(p));
+    const pin = loose.length ? `${loose.map(shown).join(', ')} ${loose.length > 1 ? 'have' : 'has'} no exact version jig can confirm, so it can run whatever is published now` : 'It names an exact version';
     out.push(`this fetches and runs ${runs.map(label).join(', ')} without adding it to the repo. ${pin}. Before approving, ${check}.`);
   }
   return `jig: ${out.join(' Also, ')}`;
