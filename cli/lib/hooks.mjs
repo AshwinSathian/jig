@@ -479,7 +479,9 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
           if (runner && ['npx', 'npm'].includes(runner) && NO_FETCH.has(t) && !toks.slice(i + 1).some((x) => x === '--yes' || x === '-y')) break;
           if (takes.includes(t)) { i++; flagged = true; continue; }
           if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
-          if (t.startsWith('-')) { flagged = true; continue; }
+          // A git source given as --git=URL is what gets installed.
+        if (eco === 'crates' && /^--git=/.test(t)) { found.push({ eco, name: t.slice(6) }); continue; }
+        if (t.startsWith('-')) { flagged = true; continue; }
           // A shell operator inside a quoted payload ends this command; the rest
           // is judged as a command line of its own.
           if ([';', '&&', '||', '|', '&'].includes(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
@@ -510,11 +512,15 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
 // The command that owns the `<<` must be exactly cat or tee (files and a
 // `>` target allowed), nothing may follow on the line, and a `$(cat <<`
 // may sit only in the message of git commit or gh pr/issue.
-const OWN_READER = /^\s*(?:cat(?:\s*>>?\s*[\w./-]+)?|tee(?:\s+-a)?(?:\s+[\w./-]+)*|git\s+commit\b[^<|;&`$()]*\s(?:-F\s*-|--file[= ]-)|gh\s+(?:pr|issue)\s+[\w-]+\b[^<|;&`$()]*\s(?:-F\s*-|--body-file[= ]-))\s*$/;
+// cat and tee only when the body goes to stdout or /dev/null: a body
+// written to a file can be run later in the same command.
+const OWN_READER = /^\s*(?:cat(?:\s*>\s*\/dev\/null)?|tee|git\s+commit\b[^<|;&`$()]*\s(?:-F\s*-|--file[= ]-)|gh\s+(?:pr|issue)\s+[\w-]+\b[^<|;&`$()]*\s(?:-F\s*-|--body-file[= ]-))\s*$/;
 const OUTER_READER = /^\s*(?:git\s+commit|gh\s+(?:pr|issue)\s+[\w-]+)\b[^<|;&`$()]*$/;
 function readsBody(line, h) {
   const pre = line.slice(0, h.index);
-  if (!/^\s*(?:>>?\s*[\w./-]+)?\s*$/.test(line.slice(h.index + h[0].length))) return false;
+  if (!/^\s*(?:>\s*\/dev\/null)?\s*$/.test(line.slice(h.index + h[0].length))) return false;
+  // One heredoc per line: with two, which body is whose is the shell's call.
+  if ((line.match(new RegExp(HEREDOC.source, 'g')) ?? []).length > 1) return false;
   const at = pre.lastIndexOf('$(');
   if (at === -1) return OWN_READER.test(pre);
   return OWN_READER.test(pre.slice(at + 2)) && OUTER_READER.test(pre.slice(0, at));
