@@ -453,8 +453,9 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
   // Two heredoc openers on one physical line of the raw command (even in
   // different segments: `bash <<A; cat <<B`) leave body ownership to the
   // shell's queue, so no body is skipped anywhere in the command.
-  // Counted as raw `<<` (not `<<<`, not a shift), whatever follows it.
-  const mayskip = !command.split('\n').some((l) => (l.match(/(?<![\w)$<])<<(?!<)/g) ?? []).length > 1);
+  // Fail closed: more than one `<<` anywhere in the command (any spelling:
+  // `bash<<A`, `x)<<B`, a shift) and no body is skipped.
+  const mayskip = (command.match(/(?<!<)<<(?!<)/g) ?? []).length <= 1;
   for (const seg of shellSegments(command)) {
     let skipUntil = null;
     for (const line of seg.replace(/\\\n/g, ' ').split('\n')) {
