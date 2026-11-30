@@ -1,0 +1,65 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1280" height="640" viewBox="0 0 1280 640">
+  <!-- GitHub social preview, 1280x640. Upload the PNG render in Settings > Social preview.
+       Lines with class="run" must appear in the README's generated "A real run" block
+       (test/social-preview.test.mjs); a trailing ellipsis marks a cut line. Colours and mark follow docs/assets/icon.svg. -->
+  <defs>
+    <clipPath id="blk"><rect x="76" y="76" width="360" height="360" rx="28"/></clipPath>
+    <clipPath id="panel"><rect x="600" y="64" width="616" height="512" rx="10"/></clipPath>
+    <style>
+      .sans { font-family: 'Helvetica Neue', Helvetica, Arial, sans-serif; }
+      .mono { font-family: Menlo, Monaco, 'DejaVu Sans Mono', monospace; font-size: 19px; }
+      .dim { fill: #8f877e; }
+      .ink { fill: #efebe5; }
+      .bad { fill: #ef6a4f; font-weight: 700; }
+      .good { fill: #8fc79a; font-weight: 700; }
+    </style>
+  </defs>
+  <rect width="1280" height="640" fill="#141210"/>
+
+  <!-- mark and wordmark -->
+  <g transform="translate(56 64) scale(0.3125)">
+    <rect x="76" y="76" width="360" height="360" rx="28" fill="#c8371e"/>
+    <rect x="76" y="76" width="360" height="22" fill="#e2573c" clip-path="url(#blk)"/>
+    <circle cx="256" cy="256" r="104" fill="#efebe5"/>
+    <circle cx="256" cy="256" r="104" fill="none" stroke="#b9b2a9" stroke-width="10"/>
+    <circle cx="256" cy="256" r="52" fill="#141210"/>
+    <g fill="#141210"><circle cx="124" cy="124" r="14"/><circle cx="388" cy="124" r="14"/><circle cx="124" cy="388" r="14"/><circle cx="388" cy="388" r="14"/></g>
+  </g>
+  <text x="212" y="178" class="sans ink" font-size="112" font-weight="800" letter-spacing="-3">jig</text>
+
+  <g class="sans ink" font-size="42" font-weight="500" letter-spacing="-0.5">
+    <text x="80" y="306">Plan, build, verify and</text>
+    <text x="80" y="358">review work done by</text>
+    <text x="80" y="410">coding agents.</text>
+  </g>
+  <g class="mono dim" font-size="20">
+    <text x="80" y="512">a plugin for Claude Code</text>
+    <text x="80" y="544">npm i -g jig-plan · MIT</text>
+  </g>
+
+  <!-- terminal -->
+  <rect x="600" y="64" width="616" height="512" rx="10" fill="#1f1b18"/>
+  <rect x="600" y="64" width="6" height="512" fill="#c8371e" clip-path="url(#panel)"/>
+  <g class="mono">
+    <text x="636" y="122" class="bad">ask:</text>
+    <text x="704" y="122" class="ink run">jig: this adds left-pad (npm).</text>
+    <text x="704" y="150" class="dim run">A new dependency is a one-way door…</text>
+
+    <text x="636" y="210" class="dim">$</text>
+    <text x="660" y="210" class="ink run">jig verify</text>
+    <text x="636" y="244" class="bad run">FAIL C1</text>
+    <text x="736" y="244" class="dim run">exit 1 (expected 0): 7 !== 6</text>
+
+    <text x="636" y="300" class="bad">block:</text>
+    <text x="724" y="300" class="ink run">the last `jig verify` had</text>
+    <text x="724" y="328" class="ink run">failing checks (C1).</text>
+
+    <text x="636" y="388" class="dim">$</text>
+    <text x="660" y="388" class="ink run">jig verify --record</text>
+    <text x="636" y="422" class="good run">PASS C1</text>
+    <text x="736" y="422" class="dim run">1/1 passed · recorded in the plan Log</text>
+
+    <line x1="636" y1="470" x2="1180" y2="470" stroke="#3a3430" stroke-width="2" stroke-dasharray="4 6"/>
+    <text x="636" y="522" class="good run">Verified: S1 C1 pass (tree c5f5e00)</text>
+  </g>
+</svg>

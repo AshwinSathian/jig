@@ -7,8 +7,8 @@
     {
       "name": "jig",
       "source": "./",
-      "description": "Planning and build harness for coding agents. Sizes the plan to the task, writes executable acceptance checks before code, reviews plans and diffs in a fresh context, and uses hooks to stop test tampering, unvetted installs and unverified 'done' claims.",
-      "version": "2.7.0",
+      "description": "Planning and build harness for Claude Code: plans sized to the task, acceptance checks written before the code, fresh-context review, and hooks that ask before test edits and installs and send 'done' back until the checks run.",
+      "version": "2.7.1",
       "author": { "name": "Ashwin Sathian", "url": "https://ashwinsathian.com/" },
       "repository": "https://github.com/AshwinSathian/jig",
       "license": "MIT",

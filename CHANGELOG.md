@@ -1,5 +1,13 @@
 # Changelog
 
+## 2.7.1 (2026-11-30)
+
+Docs and metadata only; no behaviour changes.
+
+- **npm gets the corrected README.** The always-on cost is about 660 tokens a session, as `claude plugin details jig` measures it on 2.7.x, not 470. The Limits section says which one-way doors a hook catches and that the 2.5.0 review eval hasn't run. `JIG_GATES` takes one form at a time. `references/plan-format.md` documents J20 and J25.
+- **One description everywhere.** package.json, plugin.json and marketplace.json now match the GitHub repo: the hooks *ask* before test edits and installs, where the old text said they *stop* them. A test keeps the three in step. package.json gains `keywords` for npm search.
+- **A new social preview** in the icon's colours. Its source is `docs/assets/social-preview.svg`, and every terminal line in it is checked against the README's generated run, so it can't show output jig doesn't print.
+
 ## 2.7.0 (2026-11-30)
 
 - **Heredoc bodies are always read.** The install gate no longer skips the body of a heredoc read by `git commit`, `gh`, `tee` or a `cat` inside `$(...)`. A command made only of allowlisted words, such as a lone `cat <<EOF`, still doesn't ask. 2.6.0 to 2.6.3 each patched that skip, and each security review found another way past it. So a commit message that names an install (`git commit -m "$(cat <<'EOF' ... npm i x ...)"`) now asks. Across 31 local repos that's 36 of 4,887 agent-written commits. `git commit -F <file>` avoids it.

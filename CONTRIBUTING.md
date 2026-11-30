@@ -29,6 +29,8 @@ npx --yes eslint@10.15.0 .
 
 `npm test` needs nothing installed: it runs `node --test` over `test/`. Lint fetches the pinned ESLint that CI uses. To try your copy in Claude Code, run `claude --plugin-dir /path/to/jig`.
 
+The icon and the GitHub social preview are SVGs in `docs/assets/`. To render the preview at 1280x640 for upload under Settings > Social preview, run `"/Applications/Google Chrome.app/Contents/MacOS/Google Chrome" --headless=new --hide-scrollbars --force-device-scale-factor=1 --window-size=1280,640 --screenshot=social-preview.png docs/assets/social-preview.svg` (any headless Chrome works). `test/social-preview.test.mjs` fails if a terminal line in it stops matching the README's generated run.
+
 ## Changing a skill, agent or reference
 
 These files are what the model reads, so even a small change in wording can move its behaviour.
