@@ -104,6 +104,13 @@ test('every install in a quoted payload is named', () => {
   assert.deepEqual(installedPackages('sh -c "pip install a; cargo add b"').map((p) => p.name), ['a', 'b']);
 });
 
+test('a command too long to judge asks, it does not crash', () => {
+  const cmd = `bash -c "${Array.from({ length: 5000 }, () => 'npm i a ;').join(' ')} npm i left-pad"`;
+  assert.ok(installedPackages(cmd).length > 0);
+  const { dir } = tempRepo();
+  assert.equal(asks(dir, cmd), true);
+});
+
 test('review round 2: what 2.5.0 asked about still asks', () => {
   const { dir } = tempRepo();
   for (const cmd of [
@@ -114,6 +121,17 @@ test('review round 2: what 2.5.0 asked about still asks', () => {
     'bash -c "npm i lodash && npm i left-pad"',
     'npm init react-app', 'npm create vite@latest', 'yarn create next-app', 'pnpm create vite',
   ]) assert.equal(asks(dir, cmd), true, cmd);
+  for (const cmd of [
+    'git commit -m "$(cat <<\'EOF\'\nfix: bump npm lockfile\n\nAlso add a test for the parser.\nEOF\n)"',
+    'git commit -m "$(cat <<\'EOF\'\nfix: npm i x\nEOF\n)"',
+    'gh pr create --title \'Fix yarn cache\' --body "$(cat <<\'EOF\'\n## Summary\n- add retry\nEOF\n)"',
+    'cat > notes.md <<\'EOF\'\nrun npm i x first\nEOF',
+    'node -e \'\nconst cp = require("child_process");\n// npm is slow\nconst add = (a,b)=>a+b; console.log(add(1,2))\n\'',
+    'echo $((1<<2))',
+    'npm install --cache $HOME/.npm', 'pip install -t $DIR -r req.txt', 'cargo install --path $DIR',
+  ]) assert.equal(asks(dir, cmd), false, cmd);
+  for (const cmd of ['bash <<EOF\nnpm i left-pad\nEOF', "node <<'EOF'\nrequire('child_process').execSync('npm i left-pad')\nEOF", 'echo $((1<<2))\nnpm i left-pad', 'npx --no --yes left-pad', 'npm exec --no --yes -- left-pad', 'npm i $PKG'])
+    assert.equal(asks(dir, cmd), true, cmd);
   for (const cmd of ['npm init', 'npm init -y', 'git commit -F - <<EOF\nfix: npm i x\nEOF', 'cat <<\'EOF\'\nnpm i x\nEOF'])
     assert.equal(asks(dir, cmd), false, cmd);
 });
