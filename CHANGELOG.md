@@ -1,5 +1,37 @@
 # Changelog
 
+## 2.6.0 (2026-11-30)
+
+Fixes from a pre-announcement review: what a first-time user hits, and claims the data didn't back.
+
+- **The install gate asks on installs, not on text.**
+  - A command made only of allowlisted words (`grep`, `rg`, `echo`, `cat`, `head`, `tail`, `wc`, `ls`, and `git` commit/log/grep/show/diff/status with allowlisted flags), with no command substitution, no longer asks. So `grep -rn "pip install" .` and `git commit -m "...npm i..."` go through. A pipe into a shell, `xargs`, `$(...)` or any other word keeps the scan.
+  - `npx <name>` and `bunx <name>` don't ask when npm's local prefix has `node_modules/.bin/<name>`, the command doesn't change directory, and no flag comes first. `npx --no-install`, `pnpm exec` and `yarn exec` never ask.
+  - A tool's subcommand is read first, so `npm test -- -t x foo` and `npm run build -- --filter add` don't ask, while `npm --prefix test i x` still does.
+  - A lone `&` and `|&` now split commands.
+  - `uvx` and `pipx run` are PyPI. `brew`, `conda`/`mamba`, `deno add`/`install` and `dotnet add package` ask.
+  - Reported names drop stray quotes and parens, and an empty name is never reported. An unquoted variable name (`npm i $PKG`) now asks too, as the quoted one did. Without an active plan, the ask doesn't point at the plan's Decisions.
+  - `npm init <x>`, `npm create`, `yarn create`, `pnpm create` and `bun create` ask: they fetch and run `create-<x>`. A quoted `"<<EOF"` no longer opens a heredoc, `$((1<<2))` is a shift, every line of a quoted multi-line payload is read, and a heredoc body is skipped only when `cat`, `tee`, `git commit` or `gh pr`/`issue` reads it: a body fed to a shell or interpreter is read. A command too long to judge, or one the parser can't handle, asks.
+- **Brief plans get verified.** `jig verify` runs a brief slice's backticked `Checks:` commands as `S1.1`, `S1.2` and so on. The Stop hook and commit gate hold brief plans to them, and they're frozen like checks.json: an Edit that changes or drops one asks, so does creating a checks.json beside the plan, and verify names a loosened one in the Log. A brief slice with no backticked commands isn't held by Stop.
+- **The Stop hook names what changed:** up to five uncommitted paths, staged or not.
+- **The first five minutes.**
+  - `jig new` followed by `jig lint` passes at every tier.
+  - J25 flags template placeholders: a warning in a draft, an error once approved. A placeholder in checks.json counts too, and `jig verify` never sends one to the shell.
+  - `jig status` lists drafts.
+  - Unknown flags and a `--title` with no value are usage errors. `-v` prints the version.
+  - `review`, `observe` and `doctor` say when there's no git repo.
+  - "1 file", not "1 files".
+- **plugin.json declares no network hosts.**
+- **Evidence restated.** The README task table is a new four-arm run with three runs per cell: jig 24/24, none 18/24, superpowers 18/24, plan mode 12/24, at +39% cost. The old 8/8 came from a jig-only rerun. Also corrected:
+  - the AgentTime citation (one model, requested runtimes)
+  - the reviewer's one-way-door result (hand-graded, against the regrade)
+  - CVE-2026-40068 (a worktree bug, not a settings.json one)
+  - re-run costs
+  - design.md's M2 outcome and trigger count
+  - SECURITY.md's list of what runs where
+  - the comparison section
+- Private project names in plan files and notes are replaced.
+
 ## 2.5.0 (2026-11-26)
 
 jig:review gets an adversarial layer, and it learns from how its findings turned out. None of the new layers has been measured on a model yet: the review eval is built and its cases are proven, but no paid run has happened.
@@ -63,7 +95,7 @@ Fewer prompts in auto mode. A hook "ask" always becomes a prompt there, and most
 
 Post-build review. Plan, build, verify and review are now one loop, and review also works without a plan.
 
-- **`jig review`** prints the brief a review starts from. It works out the base (`--base` or `--pr`, then the current slice's start, then the merge-base with the default branch, then HEAD), and lists the tree fingerprint, what changed, which triggers matched (`ui`, `prose`, `security`, `invariants`, `tests-or-checks`, `migration`, `trivial`), the `REVIEW.md` entries from the base that apply, and whether the last evidence and review cover the current tree. `--json` is for agents, and `--blind` leaves out the earlier verdict and evidence. It runs git, and gh for `--pr`, never the repo's commands. Every trigger has tests that it fires and that it doesn't. Running it on chattermeter and on the seeded cases caught three false or missed triggers before release: screenshots named `sessions-*.png`, files named `token` in a lexer, and a removed `isAdmin` check.
+- **`jig review`** prints the brief a review starts from. It works out the base (`--base` or `--pr`, then the current slice's start, then the merge-base with the default branch, then HEAD), and lists the tree fingerprint, what changed, which triggers matched (`ui`, `prose`, `security`, `invariants`, `tests-or-checks`, `migration`, `trivial`), the `REVIEW.md` entries from the base that apply, and whether the last evidence and review cover the current tree. `--json` is for agents, and `--blind` leaves out the earlier verdict and evidence. It runs git, and gh for `--pr`, never the repo's commands. Every trigger has tests that it fires and that it doesn't. Running it on work-monorepo and on the seeded cases caught three false or missed triggers before release: screenshots named `sessions-*.png`, files named `token` in a lexer, and a removed `isAdmin` check.
 - **The `review` skill** runs the gate first and stops on a red one. It reviews in two phases: blind against the owner-approved intent, then the builder's claims against the diff, where a claim the diff doesn't back up is a finding. Each Important finding is validated from its claim alone. UI, prose and security files go to loupe, humanizing-writing and owasp-security, and a partner that isn't installed goes under "Not checked". The report is short and ends with a `Reviewed:` line. The build skill's step 4 now calls it.
 - **jig-reviewer** runs on `model: opus`. Its diff mode works without a plan, on the merge-base. A validate mode re-derives one finding from file, line and claim. Findings carry a class, a confidence (Confirmed, Likely, Needs verification), reachability for security findings, the quoted rule for convention findings, and the errors each new `catch` would swallow. A "Declined to judge" list and a "Would miss" line are new. Text in the change that tells the reviewer what to conclude is reported as `review-steering`.
 - **Review records.** `jig review --record` appends a review to `.git/jig/reviews.jsonl`, tied to the tree from the brief, and refuses one whose tree changed during the review. `jig review --outcome <id> fixed|wrong|intentional|didnt-matter` records what happened to a finding. Finding ids stay the same across reviews. Evidence and observe records now carry `"v": 1`, and `docs/evidence-schema.md` documents all four state files.

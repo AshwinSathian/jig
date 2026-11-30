@@ -3,6 +3,8 @@ import { isAbsolute, join, relative } from 'node:path';
 import { parsePlan, section, humanLayer, touchPaths, checkIds, logEntries, STATUSES, TIERS, SLICE_STATES, SECTIONS } from './plan.mjs';
 import { loadChecks, validateChecks } from './checks.mjs';
 import { repoRoot, showHead, isCommit } from './git.mjs';
+import { PLACEHOLDERS } from './scaffold.mjs';
+import { isPlaceholder } from './verify.mjs';
 
 const BUDGET = { brief: 40, full: 80, program: 80 };
 const FILE_BUDGET = 400;
@@ -144,7 +146,7 @@ export function lintText(text, { root = null, rel = null, checks = null, paths =
     }
     if (s.fields.touch && root && paths) {
       for (const t of touchPaths(s.fields.touch.value)) {
-        if (!t.isNew && !/[*?]/.test(t.path) && !existsSync(join(root, t.path))) {
+        if (!t.isNew && !/[*?]/.test(t.path) && !PLACEHOLDERS.some((x) => t.path.includes(x)) && !existsSync(join(root, t.path))) {
           err('J11', s.fields.touch.line, `${t.path} does not exist; mark it "(new)" if the slice creates it`);
         }
       }
@@ -193,6 +195,24 @@ export function lintText(text, { root = null, rel = null, checks = null, paths =
     }
     if (RISK_MATRIX.test(prose)) warn('J15', i, 'risk scoring grid; give each risk Detect: and Fallback: instead');
   }
+
+  // J25 template placeholders left in: a warning while drafting, an error
+  // once the plan is approved (a person signed off on "<Decision>").
+  const draft = (plan.header?.status ?? 'draft').toLowerCase() === 'draft';
+  const j25 = draft ? warn : err;
+  // Outside backticks, or as a whole backtick span: `--file <path>` in a
+  // command is prose, `<path>` on its own is the template's.
+  let fence = false;
+  for (let i = 0; i < scanEnd; i++) {
+    const l = plan.lines[i];
+    if (/^```/.test(l.trim())) { fence = !fence; continue; }
+    if (fence) continue;
+    const spans = [...l.matchAll(/`([^`]*)`/g)].map((m) => m[1].replace(/\s*\(new\)$/, '').trim());
+    const prose = l.replace(/`[^`]*`/g, '');
+    const hit = PLACEHOLDERS.find((x) => prose.includes(x) || spans.includes(x) || (x === '<child>' && spans.some((sp) => sp.includes(x))));
+    if (hit) j25('J25', i, `template placeholder ${hit} is still here; fill it in or delete the line`);
+  }
+  for (const c of checksData?.checks ?? []) if (isPlaceholder(c.cmd)) j25('J25', 0, `checks.json: ${c.id} cmd ${c.cmd} is a template placeholder; jig verify won't run it`);
 
   // J16 log
   if (logSec) {

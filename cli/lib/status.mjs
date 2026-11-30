@@ -80,3 +80,11 @@ export function statusSummary(root, { max = 3 } = {}) {
     return lines.join('\n');
   });
 }
+
+// Draft plans, one line each, so a new plan doesn't vanish from `jig status`.
+export function draftSummary(root) {
+  return findPlans(root)
+    .map((path) => ({ path, plan: readPlan(path) }))
+    .filter(({ plan }) => (plan.header?.status ?? 'draft').toLowerCase() === 'draft')
+    .map(({ path, plan }) => `Draft: ${plan.title ?? relative(root, path)} (${relative(root, path)}). Fill it in, run \`jig lint\`, then set Status: approved.`);
+}

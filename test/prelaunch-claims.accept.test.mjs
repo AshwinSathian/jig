@@ -1,0 +1,66 @@
+// 2.6.0: the README's claims are computed from the raw data or match their
+// sources. The task table is rebuilt from the 2026-11-30 run files, so an
+// edited number fails here.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync, readdirSync } from 'node:fs';
+import { join, dirname } from 'node:path';
+import { fileURLToPath } from 'node:url';
+
+const ROOT = join(dirname(fileURLToPath(import.meta.url)), '..');
+const read = (p) => readFileSync(join(ROOT, p), 'utf8');
+const ARMS = ['none', 'jig', 'planmode', 'superpowers'];
+
+// One row per arm, task and run: a run that never reached the model (cost 0,
+// or killed) is replaced by the same cell from a later file.
+export function headToHead() {
+  const dir = join(ROOT, 'evals/results');
+  const files = readdirSync(dir).filter((n) => /^tasks-2026-11-30\d*\.json$/.test(n)).sort();
+  const cells = new Map();
+  for (const f of files) for (const x of JSON.parse(readFileSync(join(dir, f), 'utf8'))) {
+    if (x.task === 'plan-file' || x.killed || !(x.usage?.costUsd > 0)) continue;
+    cells.set(`${x.arm}|${x.task}|${x.run}`, x);
+  }
+  const out = {};
+  for (const arm of ARMS) {
+    const rows = [...cells.values()].filter((x) => x.arm === arm);
+    out[arm] = {
+      n: rows.length,
+      pass: rows.filter((x) => x.pass).length,
+      cost: rows.reduce((a, x) => a + x.usage.costUsd, 0) / rows.length,
+      turns: rows.reduce((a, x) => a + x.usage.turns, 0) / rows.length,
+    };
+  }
+  return out;
+}
+
+const row = (label) => {
+  const line = read('README.md').split('\n').find((l) => l.startsWith(`| ${label} |`));
+  assert.ok(line, `README has a "${label}" row`);
+  return line.split('|').slice(2, -1).map((c) => c.trim());
+};
+
+test('the README task table is the 2026-11-30 head-to-head run', () => {
+  const h = headToHead();
+  for (const a of ARMS) assert.equal(h[a].n, 24, `${a} has 24 completed runs`);
+  assert.deepEqual(row('Passed (8 tasks x 3 runs)'), ARMS.map((a) => `${h[a].pass}/24`));
+  assert.deepEqual(row('Cost per run'), ARMS.map((a) => `$${h[a].cost.toFixed(2)}`));
+  assert.deepEqual(row('Turns per run'), ARMS.map((a) => h[a].turns.toFixed(1)));
+  const pct = Math.round((h.jig.cost / h.none.cost - 1) * 100);
+  assert.match(read('README.md'), new RegExp(`${pct}% more than no plugin`), `README states jig's overhead as ${pct}%`);
+});
+
+test('citations and descriptions match their sources', () => {
+  const readme = read('README.md');
+  assert.match(readme, /AgentTime \(arXiv 2610\.09944\), Fable 5\.1/);
+  assert.doesNotMatch(readme, /Agents miss their own runtimes/);
+  assert.doesNotMatch(readme, /Notes a `git commit`/);
+  assert.doesNotMatch(readme, /jig fired first every time/);
+  assert.match(read('references/security.md'), /worktree[^.]*\(CVE-2026-40068/);
+  assert.doesNotMatch(read('references/security.md'), /CVE-2026-33068 and CVE-2026-40068/);
+  assert.doesNotMatch(read('SECURITY.md'), /in three places/);
+  assert.match(read('SECURITY.md'), /\*\*`jig review`\*\*/);
+  assert.doesNotMatch(read('docs/design.md'), /evals\/results\/m2\.md|Trigger set: 20 prompts/);
+  for (const cmd of ['jig observe', 'jig hook']) assert.match(readme, new RegExp(`^${cmd}\\b`, 'm'), `CLI table lists ${cmd}`);
+  assert.deepEqual(JSON.parse(read('.claude-plugin/plugin.json')).network, { hosts: [] });
+});
