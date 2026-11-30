@@ -83,3 +83,4 @@ Checks: C6
 - 2026-11-30: S5 done. README table and overhead come from the S4 files (C5 recomputes them). The icon was dropped from S5: the plugin directory takes it once, so it's the owner's call. plugin.json declares `network.hosts: []`.
 - 2026-11-30: Second commit security review: brace, variable and glob expansion in a git or rg segment could still produce `-O...`. Such segments now fail closed (any `$`, or unquoted `{}*?[]~`). PR and release text on GitHub scrubbed: PRs #4, #5, #15 and release v2.4.0 edited.
 - 2026-11-30 11:11: jig verify: C1 pass
+- 2026-11-30 11:13: jig verify: C1 pass

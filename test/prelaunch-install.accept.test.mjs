@@ -60,6 +60,8 @@ test('a mention that a shell could still run asks', () => {
     'git grep "$X" "npm i left-pad"',
     'git grep -- * "npm i left-pad"',
     'rg ${P} "npm i left-pad"',
+    'git grep \\"{-O"npm i left-pad",x}\\" foo',
+    'git grep "a\\"{-O"npm i left-pad",x}" foo',
   ]) assert.equal(asks(dir, cmd), true, cmd);
   mkdirSync(join(dir, 'test')); mkdirSync(join(dir, 'docs'));
   for (const cmd of ['npm --prefix test i left-pad', 'pnpm -C test add left-pad', 'pnpm --filter docs add left-pad', 'yarn workspace docs add left-pad', 'yarn --cwd docs add left-pad', 'npm --cache test install left-pad', 'npm -- i left-pad', 'npm -g i left-pad'])
