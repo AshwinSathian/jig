@@ -135,15 +135,20 @@ async function main() {
         const s = doingSlice((await import('./lib/status.mjs')).readPlan(planPath));
         slice = s?.id ?? null;
       }
-      const res = verifyPlan(root, planPath, { slice, fast: flags.fast === 'true', record: flags.record === 'true', ids: flags.check ? String(flags.check).split(',') : null });
+      // Under jig run the session's sandbox can't write .git/jig, and the
+      // driver records each slice itself after the session.
+      const underRun = process.env.JIG_RUN === '1';
+      const record = flags.record === 'true' && !underRun;
+      if (underRun && flags.record === 'true') console.log('jig verify: under jig run the driver records the evidence after the session, so this runs without --record. Commit the slice with "Verified: by jig run".');
+      const res = verifyPlan(root, planPath, { slice, fast: flags.fast === 'true', record, ids: flags.check ? String(flags.check).split(',') : null });
       if (res.error) { console.error(`jig verify: ${res.error}`); return 2; }
       const note = changedNote(res);
       if (note) console.log(`jig verify: ${note}`);
       if (!res.results.length) { console.log('jig verify: no checks matched'); return 0; }
       for (const r of res.results) console.log(`${r.pass ? 'PASS' : 'FAIL'} ${r.id} (${(r.ms / 1000).toFixed(1)}s) ${r.cmd}${r.pass ? '' : `\n     ${r.why}`}`);
       const failed = res.results.filter((r) => !r.pass).length;
-      console.log(`${res.results.length - failed}/${res.results.length} passed${flags.record === 'true' ? ' · recorded in the plan Log' : ''}`);
-      if (flags.record === 'true') console.log(`\nFor the slice commit:\n${trailer(res.results, slice, res.tree)}`);
+      console.log(`${res.results.length - failed}/${res.results.length} passed${record ? ' · recorded in the plan Log' : ''}`);
+      if (record) console.log(`\nFor the slice commit:\n${trailer(res.results, slice, res.tree)}`);
       return failed ? 1 : 0;
     }
 

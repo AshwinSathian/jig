@@ -780,7 +780,9 @@ export function stop(input) {
   const blocked = doing.map(({ path, plan }) => ({ rel: relative(root, path), why: blockedReason(plan) })).filter((b) => b.why);
   const told = new Set(st.data.blockedTold ?? []);
   const news = blocked.filter((b) => !told.has(`${b.rel}\0${b.why}`));
-  const out = stopChecks(root, st, doing.filter(({ path }) => !blocked.some((b) => b.rel === relative(root, path))));
+  // Under jig run the driver verifies each slice itself, outside the session
+  // (which can't write .git/jig), and its stuck rule replaces the rounds.
+  const out = process.env.JIG_RUN === '1' ? null : stopChecks(root, st, doing.filter(({ path }) => !blocked.some((b) => b.rel === relative(root, path))));
   if (!news.length) return out;
   st.data.blockedTold = [...told, ...news.map((b) => `${b.rel}\0${b.why}`)].slice(-20);
   st.save();

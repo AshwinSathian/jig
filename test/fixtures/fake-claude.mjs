@@ -7,6 +7,8 @@
 //   drop: 'S2'                mark that slice [dropped]
 //   log: '...'                append a Log line to the plan
 //   commit: false             skip the commit (default: commit when anything changed)
+//   untracked: { path: c }    write files after the commit, left uncommitted
+//   sh: 'cmd'                 run a shell command after the commit
 //   tools: ['ok', 'deny']     tool calls in order; 'deny' ones are permission denials
 //   cost: 0.5                 total_cost_usd
 //   exit: 1                   exit code, with no result event when not 0
@@ -21,8 +23,9 @@ const countPath = `${stepsPath}.count`;
 const n = existsSync(countPath) ? Number(readFileSync(countPath, 'utf8')) : 0;
 writeFileSync(countPath, String(n + 1));
 const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('JIG_')));
-appendFileSync(`${stepsPath}.calls.jsonl`, JSON.stringify({ argv: process.argv.slice(2), env, pid: process.pid }) + '\n');
+appendFileSync(`${stepsPath}.calls.jsonl`, JSON.stringify({ argv: process.argv.slice(2), env, pid: process.pid, settings: settingsOf(process.argv) }) + '\n');
 const step = steps[n] ?? {};
+function settingsOf(argv) { const i = argv.indexOf('--settings'); return i < 0 ? null : JSON.parse(readFileSync(argv[i + 1], 'utf8')); }
 
 const cwd = process.cwd();
 const plan = join(cwd, 'docs/plans', readdirSync(join(cwd, 'docs/plans'))[0], 'PLAN.md');
@@ -40,6 +43,8 @@ if (changed && step.commit !== false) {
   execFileSync('git', ['add', '-A'], { cwd });
   execFileSync('git', ['commit', '-qm', `fake session ${n + 1}`], { cwd });
 }
+for (const [p, c] of Object.entries(step.untracked ?? {})) writeFileSync(join(cwd, p), c);
+if (step.sh) execFileSync('sh', ['-c', step.sh], { cwd, stdio: 'ignore' });
 
 const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 out({ type: 'system', subtype: 'init', session_id: `fake-${n + 1}`, tools: ['Bash', 'Edit'] });

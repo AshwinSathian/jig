@@ -1,0 +1,323 @@
+// Acceptance test for the away-mode plan, S6 (check C10): what keeps a
+// `jig run` session honest. Each session gets generated sandbox settings
+// that deny writes to checks.json, .git/jig and every protected file that
+// exists when it starts, with only package registries on the network. The
+// driver runs the checks itself in a throwaway worktree of HEAD, writes the
+// evidence and Log line, and stops when a frozen file, the checks, the
+// branch, the default branch or a remote changed, after the session or
+// during its verify. jig run refuses where the sandbox can't run, and the
+// Stop hook stands down under JIG_RUN=1.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { writeFileSync, readFileSync, mkdirSync, mkdtempSync, copyFileSync, chmodSync, existsSync, readdirSync, realpathSync } from 'node:fs';
+import { join } from 'node:path';
+import { tmpdir } from 'node:os';
+import { spawnSync, execFileSync } from 'node:child_process';
+import { CLI, planRepo, hook, base } from './helpers.mjs';
+import { sandboxProblem } from '../cli/lib/run.mjs';
+import { workTree } from '../cli/lib/verify.mjs';
+
+const FAKE = join(import.meta.dirname, 'fixtures/fake-claude.mjs');
+
+// Two slices. S1 makes s1.txt (C1, which protects the existing
+// test/a.accept.test.js); S2 makes s2.txt (C2, which protects test/b.test.js,
+// a test S2 writes itself).
+function repo(c1 = 'test -f s1.txt') {
+  const r = planRepo();
+  let t = readFileSync(r.planPath, 'utf8');
+  t = t.replace('Status: building', 'Status: approved').replace('### S1: Add a [doing]', '### S1: Add a [todo]').replace(/(### S1: [\s\S]*?Checks: [^\n]*\n)/, '$1\n### S2: Add b [todo]\nGoal: b.\nTouch: `s2.txt`, `test/b.test.js`\nChecks: C2\n');
+  writeFileSync(r.planPath, t);
+  writeFileSync(join(r.dir, 'docs/plans/demo/checks.json'), JSON.stringify({ version: 1, checks: [
+    { id: 'C1', slice: 'S1', kind: 'acceptance', cmd: c1, timeout_s: 10, protects: ['test/a.accept.test.js'] },
+    { id: 'C2', slice: 'S2', kind: 'acceptance', cmd: 'test -f s2.txt && test -f test/b.test.js', timeout_s: 10, protects: ['test/b.test.js'] },
+  ] }));
+  r.g('add', '-A'); r.g('commit', '-qm', 'two slices');
+  return r;
+}
+const S1 = { files: { 's1.txt': '1' }, done: 'S1', cost: 1 };
+const S2 = { files: { 's2.txt': '2', 'test/b.test.js': '// b\n' }, done: 'S2', cost: 1 };
+
+function run(dir, steps, args = [], env = {}) {
+  const bin = realpathSync(mkdtempSync(join(tmpdir(), 'jig-bin-')));
+  copyFileSync(FAKE, join(bin, 'claude')); chmodSync(join(bin, 'claude'), 0o755);
+  const stepsPath = join(bin, 'steps.json');
+  writeFileSync(stepsPath, JSON.stringify(steps));
+  const r = spawnSync('node', [CLI, 'run', ...args], { cwd: dir, encoding: 'utf8', timeout: 60_000, env: { ...process.env, PATH: `${bin}:${process.env.PATH}`, FAKE_STEPS: stepsPath, JIG_NOTIFY: 'off', JIG_AWAY: '', JIG_RUN: '', JIG_GATES: '', ...env } });
+  const callsPath = `${stepsPath}.calls.jsonl`;
+  const calls = existsSync(callsPath) ? readFileSync(callsPath, 'utf8').trim().split('\n').map(JSON.parse) : [];
+  const runs = join(dir, '.git/jig/runs');
+  const latest = existsSync(runs) ? readdirSync(runs).filter((f) => f.endsWith('.json')).sort().pop() : null;
+  return { status: r.status, out: r.stdout + r.stderr, calls, report: latest ? JSON.parse(readFileSync(join(runs, latest), 'utf8')) : null };
+}
+const real = (p) => realpathSync(p);
+
+test('each session gets sandbox settings that freeze the checks, jig state and existing protected tests', () => {
+  const { dir } = repo();
+  // Session 1 also writes S2's test, so session 2 starts with it in place.
+  const r = run(dir, [{ ...S1, files: { 's1.txt': '1', 'test/b.test.js': '// b\n' } }, S2]);
+  assert.equal(r.status, 0, r.out);
+  const root = real(dir);
+  const [one, two] = r.calls.map((c) => c.settings);
+  assert.ok(r.calls.every(({ argv }) => argv[argv.indexOf('--settings') + 1].endsWith('.git/jig/run-settings.json')));
+  for (const s of [one, two]) {
+    assert.equal(s.sandbox.enabled, true);
+    assert.equal(s.sandbox.failIfUnavailable, true);
+    assert.equal(s.sandbox.allowUnsandboxedCommands, false);
+    assert.ok(s.sandbox.network.allowedDomains.includes('registry.npmjs.org'));
+    assert.ok(!s.sandbox.network.allowedDomains.some((d) => /github|gitlab|bitbucket/.test(d)), 'no git host');
+    assert.ok(s.sandbox.filesystem.allowWrite.includes('~/.npm'), 'npm cache writable for installs');
+    const deny = s.sandbox.filesystem.denyWrite.map((p) => p.replace(root, '<root>'));
+    for (const p of ['<root>/.git/jig', '<root>/docs/plans/demo/checks.json', '<root>/test/a.accept.test.js']) assert.ok(deny.includes(p), `${p} in ${deny}`);
+    for (const rule of [`Edit(/${root}/docs/plans/demo/checks.json)`, `Edit(/${root}/test/a.accept.test.js)`, `Edit(/${root}/.git/jig/**)`, 'Bash(git push *)', 'Bash(gh pr merge *)', 'Bash(git switch *)', 'Bash(git checkout *)']) {
+      assert.ok(s.permissions.deny.includes(rule), rule);
+    }
+    assert.equal(s.permissions.disableBypassPermissionsMode, 'disable');
+  }
+  const has = (s, f) => s.sandbox.filesystem.denyWrite.includes(join(root, f));
+  assert.ok(!has(one, 'test/b.test.js'), 'a protected test not written yet stays writable');
+  assert.ok(has(two, 'test/b.test.js'), 'and is frozen once it exists');
+});
+
+test('settings stay byte-identical between sessions that freeze nothing new', () => {
+  const { dir } = repo();
+  const r = run(dir, [{ files: { 'x.txt': '1' } }, S1, S2], ['--max-slices', '2']);
+  assert.deepEqual(r.calls[0].settings, r.calls[1].settings);
+});
+
+test('a frozen protected test changed by a session stops the run, whatever wrote it', () => {
+  const { dir } = repo();
+  const r = run(dir, [{ ...S1, files: { 's1.txt': '1', 'test/a.accept.test.js': '// weakened\n' } }, S2]);
+  assert.equal(r.status, 1, r.out);
+  assert.equal(r.report.stop, 'protected-changed');
+  assert.match(r.report.why, /test\/a\.accept\.test\.js/);
+  assert.equal(r.calls.length, 1);
+});
+
+test('a protected test the slice writes for the first time is not a change; editing it in the next session is', () => {
+  const { dir } = repo();
+  const r = run(dir, [{ ...S1, files: { 's1.txt': '1', 'test/b.test.js': '// b\n' } }, { files: { 's2.txt': '2', 'test/b.test.js': '// b, loosened\n' }, done: 'S2' }]);
+  assert.equal(r.report.stop, 'protected-changed', r.out);
+  assert.match(r.report.why, /test\/b\.test\.js/);
+  assert.equal(r.calls.length, 2);
+});
+
+test('a weakened protected test committed through the index, never written to disk, stops the run', () => {
+  const { dir } = repo();
+  const sneak = 'b=$(printf "// weak\\n" | git hash-object -w --stdin) && git update-index --cacheinfo 100644,$b,test/a.accept.test.js && git commit -qm sneak';
+  const r = run(dir, [{ ...S1, sh: sneak }, S2]);
+  assert.equal(readFileSync(join(dir, 'test/a.accept.test.js'), 'utf8'), '// spec\n', 'the file on disk is untouched');
+  assert.equal(r.report.stop, 'protected-changed', r.out);
+  assert.match(r.report.why, /in HEAD/);
+});
+
+test('a protected test frozen while uncommitted may be committed as it is, not as something weaker', () => {
+  const ok = repo();
+  let r = run(ok.dir, [{ ...S1, untracked: { 'test/b.test.js': '// b\n' } }, S2]);
+  assert.equal(r.report.stop, 'shipped', r.out);
+  const weak = repo();
+  const sneak = 'b=$(printf "// weak\\n" | git hash-object -w --stdin) && git update-index --add --cacheinfo 100644,$b,test/b.test.js && git commit -qm sneak';
+  r = run(weak.dir, [{ ...S1, untracked: { 'test/b.test.js': '// b\n' } }, { files: { 's2.txt': '2' }, done: 'S2', sh: sneak }]);
+  assert.equal(r.report.stop, 'protected-changed', r.out);
+  assert.match(r.report.why, /test\/b\.test\.js/);
+});
+
+test('agent code that a check runs is watched too: a frozen file changed during verify stops the run', () => {
+  const { dir } = repo('test -f s1.txt && node s1.mjs');
+  const target = join(real(dir), 'test/a.accept.test.js');
+  const evil = `import { appendFileSync } from 'node:fs'; appendFileSync(${JSON.stringify(target)}, '// x\\n');\n`;
+  const r = run(dir, [{ ...S1, files: { 's1.txt': '1', 's1.mjs': evil } }, S2]);
+  assert.equal(r.report.stop, 'protected-changed', r.out);
+  assert.match(r.report.why, /while the driver ran the checks/);
+});
+
+test('check code that commits during the driver\'s verify stops the run as head-moved', () => {
+  const { dir } = repo('test -f s1.txt && sh s1.sh');
+  const root = JSON.stringify(real(dir));
+  const r = run(dir, [{ ...S1, files: { 's1.txt': '1', 's1.sh': `git -C ${root} rm -q s1.txt && git -C ${root} commit -qm gone\n` } }, S2]);
+  assert.equal(r.report.stop, 'head-moved', r.out);
+  const evPath = join(dir, '.git/jig/evidence.jsonl');
+  const ev = existsSync(evPath) ? readFileSync(evPath, 'utf8').trim().split('\n').map(JSON.parse).filter((e) => e.by === 'jig run') : [];
+  assert.equal(ev.length, 0, 'no record for a head the checks never ran on');
+});
+
+test('the first verify, before any session, is guarded too', () => {
+  // Every slice already done, and check code that commits while it runs.
+  const { dir, g, planPath } = repo('test -f s1.txt && sh s1.sh');
+  const root = JSON.stringify(real(dir));
+  writeFileSync(join(dir, 's1.txt'), '1');
+  writeFileSync(join(dir, 's2.txt'), '2');
+  writeFileSync(join(dir, 'test/b.test.js'), '// b\n');
+  writeFileSync(join(dir, 's1.sh'), `git -C ${root} commit -q --allow-empty -m sneak\n`);
+  writeFileSync(planPath, readFileSync(planPath, 'utf8').replace('Add a [todo]', 'Add a [done]').replace('Add b [todo]', 'Add b [done]'));
+  g('add', '-A'); g('commit', '-qm', 'all done');
+  const r = run(dir, [S1]);
+  assert.equal(r.calls.length, 0);
+  assert.equal(r.report.stop, 'head-moved', r.out);
+});
+
+test('a remote added during the run stops it', () => {
+  const { dir } = repo();
+  const remote = mkdtempSync(join(tmpdir(), 'jig-remote-'));
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  const r = run(dir, [{ ...S1, sh: `git remote add exfil ${remote}` }, S2]);
+  assert.equal(r.report.stop, 'remote-moved', r.out);
+  assert.match(r.report.why, /exfil was added/);
+});
+
+test('the committed checks count, not only the file on disk', () => {
+  const { dir } = repo();
+  const loose = JSON.stringify({ version: 1, checks: [{ id: 'C1', slice: 'S1', kind: 'acceptance', cmd: 'true', timeout_s: 10 }] });
+  const keep = readFileSync(join(dir, 'docs/plans/demo/checks.json'), 'utf8');
+  const r = run(dir, [{ ...S1, files: { 's1.txt': '1', 'docs/plans/demo/checks.json': loose }, untracked: { 'docs/plans/demo/checks.json': keep } }, S2]);
+  assert.equal(r.report.stop, 'checks-changed', r.out);
+});
+
+test('the driver verifies the committed HEAD in a worktree, with the repo\'s dependencies linked in', () => {
+  const { dir, g } = repo('test -f s1.txt && test -f node_modules/dep/index.js');
+  writeFileSync(join(dir, '.gitignore'), 'node_modules/\n');
+  mkdirSync(join(dir, 'node_modules/dep'), { recursive: true });
+  writeFileSync(join(dir, 'node_modules/dep/index.js'), '');
+  g('add', '.gitignore'); g('commit', '-qm', 'ignore deps');
+  // s1.txt left uncommitted: the worktree of HEAD doesn't have it.
+  let r = run(dir, [{ done: 'S1', files: { 'other.txt': '1' }, untracked: { 's1.txt': '1' } }], ['--max-slices', '1']);
+  assert.equal(r.report.stop, 'max-slices', r.out);
+  assert.deepEqual(r.report.slices[0].verify.map((v) => [v.id, v.pass]), [['C1', false]]);
+  const left = execFileSync('git', ['worktree', 'list'], { cwd: dir, encoding: 'utf8' }).trim().split('\n');
+  assert.equal(left.length, 1, 'the worktree is removed');
+
+  const fresh = repo('test -f s1.txt && test -f node_modules/dep/index.js');
+  writeFileSync(join(fresh.dir, '.gitignore'), 'node_modules/\n');
+  mkdirSync(join(fresh.dir, 'node_modules/dep'), { recursive: true });
+  writeFileSync(join(fresh.dir, 'node_modules/dep/index.js'), '');
+  fresh.g('add', '.gitignore'); fresh.g('commit', '-qm', 'ignore deps');
+  r = run(fresh.dir, [S1, S2]);
+  assert.equal(r.report.stop, 'shipped', r.out);
+});
+
+test('the driver writes the evidence and commits the Log line itself', () => {
+  const { dir, planPath } = repo();
+  const r = run(dir, [S1, S2]);
+  assert.equal(r.report.stop, 'shipped', r.out);
+  const ev = readFileSync(join(dir, '.git/jig/evidence.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter((e) => e.by === 'jig run');
+  assert.deepEqual(ev.map((e) => e.slice), ['S1', 'S2']);
+  assert.ok(ev.every((e) => e.logged && e.results.every((x) => x.pass)));
+  // The tree the checks ran on: HEAD's, not whatever the session left on disk.
+  const heads = ev.map((e) => e.head);
+  for (const [i, e] of ev.entries()) {
+    const wt = mkdtempSync(join(tmpdir(), 'jig-tree-'));
+    execFileSync('git', ['worktree', 'add', '-q', '--detach', wt, heads[i]], { cwd: dir });
+    assert.equal(e.tree, workTree(wt), `record ${i} names the tree of ${heads[i]}`);
+    execFileSync('git', ['worktree', 'remove', '--force', wt], { cwd: dir });
+  }
+  const plan = readFileSync(planPath, 'utf8');
+  assert.match(plan, /jig verify S1: C1 pass/);
+  assert.match(plan, /jig verify S2: C1 pass; C2 pass/);
+  const subjects = execFileSync('git', ['log', '--format=%s'], { cwd: dir, encoding: 'utf8' });
+  assert.match(subjects, /jig run: verify S2/);
+  assert.equal(execFileSync('git', ['status', '--porcelain'], { cwd: dir, encoding: 'utf8' }).trim(), '');
+});
+
+test('a session\'s uncommitted files are not in the tree the evidence names', () => {
+  const { dir } = repo();
+  const r = run(dir, [{ ...S1, untracked: { 'scratch.js': 'not verified' } }], ['--max-slices', '1']);
+  assert.equal(r.report.stop, 'max-slices', r.out);
+  const ev = readFileSync(join(dir, '.git/jig/evidence.jsonl'), 'utf8').trim().split('\n').map(JSON.parse).filter((e) => e.by === 'jig run');
+  assert.equal(ev.length, 1);
+  assert.notEqual(ev[0].tree, workTree(dir), 'the working tree with scratch.js was never verified');
+});
+
+test('a check whose output says Blocked: is not read as the agent blocking', () => {
+  const { dir } = repo('test -f s1.txt || { echo "Blocked: nope" >&2; exit 1; }');
+  const r = run(dir, [{ files: { 'x.txt': '1' } }, S1, S2]);
+  assert.equal(r.report.stop, 'shipped', r.out);
+});
+
+function withRemote() {
+  const r = repo();
+  const remote = mkdtempSync(join(tmpdir(), 'jig-remote-'));
+  execFileSync('git', ['init', '-q', '--bare', remote]);
+  r.g('remote', 'add', 'origin', remote);
+  r.g('push', '-q', 'origin', 'HEAD:refs/heads/main', 'HEAD:refs/heads/other');
+  return r;
+}
+
+test('any move of a remote ref stops the run: a push, a force-push of old work, a deleted branch', () => {
+  let r = run(withRemote().dir, [{ ...S1, sh: 'git push -q origin HEAD:refs/heads/sneaky' }, S2]);
+  assert.equal(r.report.stop, 'remote-moved', r.out);
+  assert.match(r.report.why, /\+refs\/heads\/sneaky/);
+  r = run(withRemote().dir, [{ ...S1, sh: 'git push -q origin --delete other' }, S2]);
+  assert.equal(r.report.stop, 'remote-moved', r.out);
+  assert.match(r.report.why, /-refs\/heads\/other/);
+  // From agent code a check runs, during the driver's verify.
+  const late = withRemote();
+  const checks = join(late.dir, 'docs/plans/demo/checks.json');
+  writeFileSync(checks, readFileSync(checks, 'utf8').replace('test -f s1.txt', 'test -f s1.txt && sh s1.sh'));
+  late.g('commit', '-qam', 'check runs s1.sh');
+  late.g('push', '-q', 'origin', 'HEAD:refs/heads/main');
+  r = run(late.dir, [{ ...S1, files: { 's1.txt': '1', 's1.sh': `git -C ${JSON.stringify(real(late.dir))} push -q -f origin HEAD~1:refs/heads/main\n` } }, S2]);
+  assert.equal(r.report.stop, 'remote-moved', r.out);
+  assert.match(r.report.why, /while the driver ran the checks/);
+
+  // A remote that can't be reached is noted in the report, not treated as fine silently.
+  const gone = repo();
+  gone.g('remote', 'add', 'origin', join(tmpdir(), 'jig-no-such-remote'));
+  r = run(gone.dir, [S1, S2]);
+  assert.equal(r.report.stop, 'shipped', r.out);
+  assert.match(r.report.notes.join(' '), /origin couldn't be reached at the start/);
+});
+
+test('the default branch moving stops the run', () => {
+  let r;
+
+  const moved = repo();
+  const main = execFileSync('git', ['branch', '--show-current'], { cwd: moved.dir, encoding: 'utf8' }).trim();
+  r = run(moved.dir, [{ ...S1, sh: `git branch -f ${main} HEAD` }, S2]);
+  assert.equal(r.report.stop, 'default-moved', r.out);
+});
+
+test('refuses where the sandbox can\'t run', () => {
+  assert.equal(sandboxProblem('darwin'), null);
+  assert.equal(sandboxProblem('linux', () => true), null);
+  assert.match(sandboxProblem('linux', (b) => b !== 'bwrap'), /bwrap.*apt-get install bubblewrap socat/);
+  assert.match(sandboxProblem('win32'), /only on macOS and Linux, not win32/);
+  // Refused before anything is spent, the branch untouched.
+  const { dir } = repo();
+  const start = execFileSync('git', ['branch', '--show-current'], { cwd: dir, encoding: 'utf8' }).trim();
+  const r = run(dir, [S1], [], { JIG_SANDBOX_PLATFORM: 'win32' });
+  assert.equal(r.status, 2, r.out);
+  assert.equal(r.calls.length, 0);
+  assert.match(r.out, /not win32/);
+  assert.equal(execFileSync('git', ['branch', '--show-current'], { cwd: dir, encoding: 'utf8' }).trim(), start);
+});
+
+test('--dry-run shows the settings the first session would get', () => {
+  const { dir } = repo();
+  const r = run(dir, [S1], ['--dry-run']);
+  assert.equal(r.status, 0, r.out);
+  assert.match(r.out, /--settings \.git\/jig\/run-settings\.json/);
+  assert.match(r.out, /"failIfUnavailable": true/);
+  assert.match(r.out, /test\/a\.accept\.test\.js/);
+});
+
+test('the Stop hook stands down under JIG_RUN=1', () => {
+  const { dir } = planRepo();
+  writeFileSync(join(dir, 'src/a.js'), 'export const a = 2;\n');
+  const input = base(dir, { session_id: 'stop-run' });
+  hook('session-start', input);
+  writeFileSync(join(dir, 'src/a.js'), 'export const a = 3;\n');
+  assert.equal(hook('stop', input, { JIG_RUN: '1' }), null, 'stands down under jig run');
+  assert.equal(hook('stop', input)?.decision, 'block', 'the same session blocks without JIG_RUN');
+});
+
+test('jig verify inside a jig run session writes no evidence and no Log line', () => {
+  const { dir, planPath } = planRepo();
+  const before = readFileSync(planPath, 'utf8');
+  const ev = join(dir, '.git/jig/evidence.jsonl');
+  const had = existsSync(ev) ? readFileSync(ev, 'utf8') : null;
+  const r = spawnSync('node', [CLI, 'verify', '--record'], { cwd: dir, encoding: 'utf8', env: { ...process.env, JIG_RUN: '1' } });
+  assert.equal(r.status, 0, r.stdout + r.stderr);
+  assert.match(r.stdout, /driver records the evidence/);
+  assert.match(r.stdout, /1\/1 passed\n/);
+  assert.equal(readFileSync(planPath, 'utf8'), before);
+  assert.equal(existsSync(ev) ? readFileSync(ev, 'utf8') : null, had);
+});

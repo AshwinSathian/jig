@@ -21,7 +21,7 @@ export function runClaude({ cwd, prompt, armFlags = [], model, budgetUsd = 2, ti
   if (model) args.push('--model', model);
   return new Promise((resolve) => {
     const child = spawn('claude', args, { cwd, stdio: ['ignore', 'pipe', 'pipe'], ...(env ? { env } : {}) });
-    const out = { skills: [], tools: [], result: null, killed: false, stderr: '' };
+    const out = { skills: [], tools: [], toolResults: {}, result: null, killed: false, stderr: '' };
     let buf = '';
     const timer = setTimeout(() => { out.killed = 'timeout'; child.kill('SIGTERM'); }, timeoutMs);
     child.stdout.on('data', (d) => {
@@ -33,11 +33,16 @@ export function runClaude({ cwd, prompt, armFlags = [], model, budgetUsd = 2, ti
         if (ev.type === 'assistant') {
           for (const b of ev.message?.content ?? []) {
             if (b.type !== 'tool_use') continue;
-            out.tools.push({ name: b.name, input: b.input });
+            out.tools.push({ name: b.name, input: b.input, id: b.id });
             if (b.name === 'Skill') {
               out.skills.push(b.input?.skill ?? b.input?.command ?? JSON.stringify(b.input));
               if (stopOnSkill) { out.killed = 'skill'; child.kill('SIGTERM'); }
             }
+          }
+        }
+        if (ev.type === 'user') {
+          for (const b of ev.message?.content ?? []) {
+            if (b.type === 'tool_result') out.toolResults[b.tool_use_id] = { isError: Boolean(b.is_error), text: typeof b.content === 'string' ? b.content : JSON.stringify(b.content) };
           }
         }
         if (ev.type === 'result') out.result = ev;
