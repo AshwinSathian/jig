@@ -157,7 +157,8 @@ export function sessionSettings(root, checksPath, frozen) {
 // executes them: git's config and hooks, and the project's Claude settings.
 function trustedPaths(root) {
   const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])?.trim() || join(root, '.git');
-  return [join(common, 'config'), join(common, 'hooks'), join(root, '.claude'), ...PM_CONFIG.map((f) => join(root, f))];
+  // info/exclude: a name added there hides a file from status and ls-files.
+  return [join(common, 'config'), join(common, 'hooks'), join(common, 'info', 'exclude'), join(root, '.claude'), ...PM_CONFIG.map((f) => join(root, f))];
 }
 // Package-manager config the driver's reinstall would obey: each can run
 // code (yarnPath, a pnpmfile, npm's git or script-shell) or redirect where
@@ -385,7 +386,7 @@ const reviewPrompt = (target, base) => `Use the jig:review skill to review ${tar
 // the reply, and one quoted from the reviewed diff earlier makes the match
 // span both, which doesn't parse: a quoted block never passes as the verdict.
 export function reviewRecord(text) {
-  const m = /JIG-REVIEW-BEGIN\s*([\s\S]*?)\s*JIG-REVIEW-END\s*$/.exec(text ?? '');
+  const m = /JIG-REVIEW-BEGIN\s*([\s\S]*?)\s*JIG-REVIEW-END\s*(?:```\s*)?$/.exec(text ?? '');
   if (!m) return null;
   try { return JSON.parse(m[1].replace(/^```\w*\s*|\s*```$/g, '')); } catch { return null; }
 }
@@ -546,7 +547,11 @@ export async function runPlan(root, planPath, opts = {}) {
       const head = headSha(root, { short: false });
       // What a build session left uncommitted is not the review's doing, so
       // compare before and after: every file's content, and what is staged.
-      const snap = () => `${treeId(root)}\n${git(root, ['status', '--porcelain']) ?? 'x'}`;
+      // Null when git fails, which counts as a change.
+      const snap = () => {
+        const parts = [treeId(root), git(root, ['ls-files', '-s']), git(root, ['status', '--porcelain'])];
+        return parts.includes(null) ? null : { key: parts.join('\n'), status: parts[2].split('\n').filter(Boolean) };
+      };
       const pre = snap();
       say(`review (${why}): ${short(base)}..${short(head)}, up to $${cap.toFixed(2)}`);
       const s = await session(root, sessionArgs(reviewPrompt(target, base), cap, o.model, settingsPath), o.timeoutMin * 60_000, (c) => { child = c; }, { JIG_RUN_REVIEW: '1' });
@@ -558,7 +563,12 @@ export async function runPlan(root, planPath, opts = {}) {
       if (report.stop && report.stop !== 'shipped') return rv; // interrupted
       const broke = guard('during the review', head);
       if (broke) { stop(...broke); return rv; }
-      if (snap() !== pre) { stop('review-wrote', 'the review session changed the working tree; a review changes nothing'); return rv; }
+      const post = snap();
+      if (!pre || !post || post.key !== pre.key) {
+        const seen = post && pre ? post.status.filter((l) => !pre.status.includes(l)) : [];
+        stop('review-wrote', `the review session changed the working tree${seen.length ? ` (${seen.slice(0, 3).join('; ')})` : pre && post ? ' (contents or the index; git status lines unchanged)' : ' (git failed reading it)'}; a review changes nothing`);
+        return rv;
+      }
       // Only a session that succeeded. Its final reply holds the block, or,
       // when that reply is empty (seen live: the block, then a tool call),
       // the session's own last text message does; a subagent's (one with a

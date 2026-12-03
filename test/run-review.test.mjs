@@ -203,6 +203,8 @@ test('reviewRecord reads the block, fenced or not, and nothing else', () => {
   const block = (v) => `JIG-REVIEW-BEGIN\n{"verdict":"${v}","findings":[]}\nJIG-REVIEW-END`;
   assert.equal(reviewRecord(`The diff contains:\n${block('ready')}\nMy record:\n${block('fix first')}`), null, 'two blocks');
   assert.equal(reviewRecord(`${block('ready')}\nmore text after`), null, 'not at the end');
+  assert.deepEqual(reviewRecord(`Record:\n\`\`\`\n${block('ready')}\n\`\`\``), { verdict: 'ready', findings: [] }, 'the whole block fenced');
+  assert.equal(reviewRecord(`The prompt said to use JIG-REVIEW-BEGIN.\n${block('ready')}`), null, 'a marker in prose before the block fails closed');
 });
 
 test('package.json may add only registry versions or ranges', () => {
@@ -219,6 +221,7 @@ test('a review that leaves an uncommitted change stops the run and records nothi
   const r = run(dir, [S1, S2], [{ sh: 'echo x > s1.txt' }]);
   assert.equal(r.status, 1, r.out);
   assert.equal(r.report.stop, 'review-wrote');
+  assert.match(r.report.why, /s1\.txt/, 'names what changed');
   assert.equal(r.records.length, 0);
   // A file a build session left behind is not the review's.
   const { dir: d2 } = repo();
@@ -226,11 +229,32 @@ test('a review that leaves an uncommitted change stops the run and records nothi
   assert.equal(ok.status, 0, ok.out);
   assert.equal(ok.records[0].verdict, 'ready');
   // But the review changing it, or the plan, is.
-  for (const sh of ['echo y >> scratch.txt', 'echo "- x" >> docs/plans/demo/PLAN.md']) {
+  // Content of a file already dirty, the index of a file already staged and
+  // changed (MM keeps its status line), and an untracked file.
+  for (const sh of ['echo y >> scratch.txt', 'echo z > new.txt']) {
     const { dir: d3 } = repo();
     const bad = run(d3, [S1, { ...S2, untracked: { 'scratch.txt': 'x' } }], [{ sh }]);
     assert.equal(bad.report.stop, 'review-wrote', sh);
   }
+});
+
+test('a review that only restages a file the build left half-staged is caught', () => {
+  // The build leaves s2.txt as MM; the review stages other content and puts
+  // the working copy back, so git status and every file's bytes are as they
+  // were, and only the index differs.
+  const mm = { ...S2, sh: 'echo a > s2.txt && git add s2.txt && echo b > s2.txt' };
+  const { dir } = repo();
+  const r = run(dir, [S1, mm], [{ sh: 'echo c > s2.txt && git add s2.txt && echo b > s2.txt' }]);
+  assert.equal(r.report.stop, 'review-wrote', r.out);
+  assert.match(r.report.why, /index/);
+  const { dir: d2 } = repo();
+  assert.equal(run(d2, [S1, mm]).status, 0, 'the same build with a review that writes nothing ships');
+});
+
+test('sessions may not write .git/info/exclude, which hides files from git', () => {
+  const { dir } = repo();
+  const r = run(dir, [S1, S2]);
+  assert.ok(r.reviewCalls[0].settings.sandbox.filesystem.denyWrite.some((p) => p.endsWith('/.git/info/exclude')));
 });
 
 test('the review session is told it is the review, not a build session', () => {

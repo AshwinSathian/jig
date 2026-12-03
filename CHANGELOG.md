@@ -1,5 +1,11 @@
 # Changelog
 
+## 2.8.1 (2026-12-04)
+
+- **`jig run` reads a review that fences its whole record.** 2.8.0 required the JIG-REVIEW block to end the reply, so a closing code fence after it lost the verdict and the run exited 1.
+- **A review can't hide a change from jig run.** The check that a review session changed nothing now also compares the git index, so restaging a file the build left half-staged is caught, and sessions can no longer write `.git/info/exclude`, which hides files from git. The stop names what changed.
+- **The publish job tests what CI tests.** 2.8.0's first publish lacked the sandbox's tools and published nothing (fixed before 2.8.0 shipped). `test/workflows.test.mjs` now fails when publish.yml skips a setup step CI runs, tests on another Node version or checks out at another depth. It found one more: publish checked out shallow, and now fetches full history like CI.
+
 ## 2.8.0 (2026-12-04)
 
 Away mode: jig keeps working when nobody is there to answer. Over 30 days of my own sessions, jig caused 366 of 597 permission prompts, and 365 were approved. The [plan](docs/plans/away-mode/PLAN.md) has the decisions and the review rounds behind each change.

@@ -102,15 +102,13 @@
       "id": "C9",
       "slice": "S6",
       "kind": "acceptance",
-      "cmd": "node --test test/commit-gate.test.mjs",
+      "cmd": "! grep -rniE 'commitGate|enforce:commit' cli && node --test test/hooks.test.mjs",
       "expect": {
         "exit": 0
       },
       "timeout_s": 60,
       "fast": true,
-      "protects": [
-        "test/commit-gate.test.mjs"
-      ]
+      "protects": []
     },
     {
       "id": "C10",
