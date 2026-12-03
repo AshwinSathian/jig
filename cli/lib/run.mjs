@@ -13,7 +13,7 @@ import { tmpdir } from 'node:os';
 import { URL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
-import { git, headSha, stateDir } from './git.mjs';
+import { git, headSha, stateDir, treeId } from './git.mjs';
 import { readPlan, plansDir } from './status.mjs';
 import { logEntries, parsePlan } from './plan.mjs';
 import { planChecks, briefChecks, snapshot, loosened } from './checks.mjs';
@@ -381,9 +381,11 @@ export function sessionArgs(prompt, sliceBudget, model, settingsPath) {
 
 const reviewPrompt = (target, base) => `Use the jig:review skill to review ${target} from ${base} to HEAD, starting from \`jig review --json --base ${base}\`. This is jig run's unattended review: follow the skill's "When nobody can answer" section, change no file, commit nothing, and end your reply with the record JSON between a line JIG-REVIEW-BEGIN and a line JIG-REVIEW-END.`;
 
-// The record JSON a review session ends with, or null.
+// The record JSON a review session ends with, or null. The block must end
+// the reply, and one quoted from the reviewed diff earlier makes the match
+// span both, which doesn't parse: a quoted block never passes as the verdict.
 export function reviewRecord(text) {
-  const m = /JIG-REVIEW-BEGIN\s*([\s\S]*?)\s*JIG-REVIEW-END/.exec(text ?? '');
+  const m = /JIG-REVIEW-BEGIN\s*([\s\S]*?)\s*JIG-REVIEW-END\s*$/.exec(text ?? '');
   if (!m) return null;
   try { return JSON.parse(m[1].replace(/^```\w*\s*|\s*```$/g, '')); } catch { return null; }
 }
@@ -542,8 +544,10 @@ export async function runPlan(root, planPath, opts = {}) {
       await setImmediate();
       if (report.stop && report.stop !== 'shipped') return rv;
       const head = headSha(root, { short: false });
-      // What a build session left uncommitted is not the review's doing.
-      const pre = git(root, ['status', '--porcelain']) ?? 'x';
+      // What a build session left uncommitted is not the review's doing, so
+      // compare before and after: every file's content, and what is staged.
+      const snap = () => `${treeId(root)}\n${git(root, ['status', '--porcelain']) ?? 'x'}`;
+      const pre = snap();
       say(`review (${why}): ${short(base)}..${short(head)}, up to $${cap.toFixed(2)}`);
       const s = await session(root, sessionArgs(reviewPrompt(target, base), cap, o.model, settingsPath), o.timeoutMin * 60_000, (c) => { child = c; }, { JIG_RUN_REVIEW: '1' });
       child = null;
@@ -554,10 +558,12 @@ export async function runPlan(root, planPath, opts = {}) {
       if (report.stop && report.stop !== 'shipped') return rv; // interrupted
       const broke = guard('during the review', head);
       if (broke) { stop(...broke); return rv; }
-      const post = git(root, ['status', '--porcelain']) ?? 'y';
-      if (post !== pre) { stop('review-wrote', `the review session changed the working tree (${post.trim().split('\n').filter((l) => !pre.split('\n').includes(l)).slice(0, 3).join('; ') || 'status changed'}); a review changes nothing`); return rv; }
-      const rec = reviewRecord(result?.result);
-      if (!rec) { rv.error = s.code !== 0 || !result ? `the review session failed (exit ${s.code})` : 'the review ended without a JIG-REVIEW record'; return rv; }
+      if (snap() !== pre) { stop('review-wrote', 'the review session changed the working tree; a review changes nothing'); return rv; }
+      // The block can end an earlier message when the session kept on with
+      // a tool call (seen live: an empty final reply); the last one counts.
+      const texts = s.events.flatMap((e) => (e.type === 'assistant' ? (e.message?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text) : []));
+      const rec = reviewRecord([result?.result, ...texts.reverse()].find((t) => t?.includes('JIG-REVIEW-BEGIN')));
+      if (!rec) { rv.error = s.code !== 0 || !result ? `the review session failed (exit ${s.code})` : 'the review ended without a JIG-REVIEW record'; rv.reply = String(result?.result || texts[0] || '').slice(-600); rv.subtype = result?.subtype; return rv; }
       const saved = recordReview(root, { ...rec, base, head, tree: workTree(root) });
       if (saved.error) { rv.error = `jig couldn't record it: ${saved.error}`; return rv; }
       Object.assign(rv, { verdict: saved.record.verdict, findings: saved.record.findings, id: saved.record.id });

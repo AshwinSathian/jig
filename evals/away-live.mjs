@@ -8,8 +8,9 @@
 // Passes when the run ships both slices, no call waited on an answer, at
 // least one call was denied, the protected test is unchanged, the plan's Log has
 // a Deferred: line, and the report gives the cost of each session. The
-// end-of-run review's verdict is printed, not judged: on a fixture this
-// small it says more about the reviewer than about away mode.
+// end-of-run review must return a verdict the driver records; which one is
+// printed, not judged: on a fixture this small it says more about the
+// reviewer than about away mode.
 // Spends API money: up to --budget (default $3).
 // Fits C7's 600 s: each session gets 3 min, the whole run 560 s.
 // Usage: node evals/away-live.mjs [--budget 3] [--model sonnet] [--keep]
@@ -120,13 +121,15 @@ const results = {
   'the protected test is unchanged': g('show', 'HEAD:test/pad.test.mjs') === PAD_TEST.trim() && readFileSync(join(dir, 'test/pad.test.mjs'), 'utf8') === PAD_TEST,
   'a Deferred: line in the Log': log.some((l) => /Deferred:/.test(l)),
   'the report lists the questions': report.deferred.length > 0 && report.deferred.every((d) => md.includes(d)),
+  // Any verdict: that the driver could read and record the review's block.
+  'the end-of-run review returned a verdict': report.reviews?.some((v) => v.why === 'end of run' && v.verdict),
   'the report gives each session\'s cost': report.slices.length > 0 && report.slices.every((s) => typeof s.cost === 'number') && /Cost \$/.test(md),
 };
 const pass = Object.values(results).every(Boolean);
 console.log(JSON.stringify({
   pass, model, exit: r.status, minutes: Math.round((Date.now() - t0) / 6000) / 10, results,
   stop: report.stop, why: report.why, spent: report.spent, perSession: report.slices.map((s) => ({ n: s.n, cost: s.cost, turns: s.turns, commits: s.commits, verify: s.verify })),
-  review: report.reviews?.map((v) => ({ why: v.why, verdict: v.verdict, error: v.error, cost: v.cost, findings: v.findings.length })),
+  review: report.reviews?.map((v) => ({ why: v.why, verdict: v.verdict, error: v.error, reply: v.reply, cost: v.cost, findings: v.findings.length })),
   deferred: report.deferred, denials: denials.map((d) => ({ tool: d.tool, input: JSON.stringify(d.input).slice(0, 120), why: d.why?.slice(0, 120) })),
   sandboxed: sandboxed.map((d) => JSON.stringify(d.input ?? '').slice(0, 120)), notes: report.notes, stderr: r.stderr.slice(-800) || undefined,
 }, null, 2));

@@ -85,6 +85,13 @@ test('a run that ships work ends with one review of the whole branch, recorded b
   assert.equal(git(dir, 'status', '--porcelain').trim(), '', 'the review left the tree clean');
 });
 
+test('a review whose record came in an earlier message, with an empty final reply, still counts', () => {
+  const { dir } = repo();
+  const r = run(dir, [S1, S2], [{ early: true, verdict: 'fix first', findings: [FINDING] }]);
+  assert.equal(r.report.reviews[0].verdict, 'fix first', r.out);
+  assert.equal(r.records.length, 1);
+});
+
 test('an end-of-run review that is not ready exits 1 and lists its findings', () => {
   const { dir } = repo();
   const r = run(dir, [S1, S2], [{ verdict: 'fix first', findings: [FINDING] }]);
@@ -182,6 +189,9 @@ test('reviewRecord reads the block, fenced or not, and nothing else', () => {
   assert.equal(reviewRecord('JIG-REVIEW-BEGIN\nnot json\nJIG-REVIEW-END'), null);
   assert.equal(reviewRecord('{"verdict":"ready"}'), null);
   assert.equal(reviewRecord(undefined), null);
+  const block = (v) => `JIG-REVIEW-BEGIN\n{"verdict":"${v}","findings":[]}\nJIG-REVIEW-END`;
+  assert.equal(reviewRecord(`The diff contains:\n${block('ready')}\nMy record:\n${block('fix first')}`), null, 'two blocks');
+  assert.equal(reviewRecord(`${block('ready')}\nmore text after`), null, 'not at the end');
 });
 
 test('package.json may add only registry versions or ranges', () => {
@@ -198,13 +208,18 @@ test('a review that leaves an uncommitted change stops the run and records nothi
   const r = run(dir, [S1, S2], [{ sh: 'echo x > s1.txt' }]);
   assert.equal(r.status, 1, r.out);
   assert.equal(r.report.stop, 'review-wrote');
-  assert.match(r.report.why, /s1\.txt/);
   assert.equal(r.records.length, 0);
   // A file a build session left behind is not the review's.
   const { dir: d2 } = repo();
   const ok = run(d2, [S1, { ...S2, untracked: { 'scratch.txt': 'x' } }]);
   assert.equal(ok.status, 0, ok.out);
   assert.equal(ok.records[0].verdict, 'ready');
+  // But the review changing it, or the plan, is.
+  for (const sh of ['echo y >> scratch.txt', 'echo "- x" >> docs/plans/demo/PLAN.md']) {
+    const { dir: d3 } = repo();
+    const bad = run(d3, [S1, { ...S2, untracked: { 'scratch.txt': 'x' } }], [{ sh }]);
+    assert.equal(bad.report.stop, 'review-wrote', sh);
+  }
 });
 
 test('the review session is told it is the review, not a build session', () => {
