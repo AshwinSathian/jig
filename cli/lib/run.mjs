@@ -6,12 +6,12 @@
 import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, existsSync, mkdirSync, rmSync } from 'node:fs';
 import { join, relative, basename, dirname } from 'node:path';
-import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import { git, headSha, stateDir } from './git.mjs';
 import { readPlan } from './status.mjs';
 import { logEntries } from './plan.mjs';
-import { planChecks } from './checks.mjs';
+import { planChecks, briefChecks, snapshot, loosened } from './checks.mjs';
+import { parsePlan } from './plan.mjs';
 import { verifyPlan } from './verify.mjs';
 
 export const RUN_DEFAULTS = { budget: 10, maxSlices: 5, timeoutMin: 60 };
@@ -19,7 +19,18 @@ const ROW = 3;
 const TOTAL = 10;
 
 const short = (sha) => (sha ?? '').slice(0, 7);
-const hash = (p) => (existsSync(p) ? createHash('sha256').update(readFileSync(p)).digest('hex') : null);
+const checkSet = (planPath) => planChecks(planPath, readPlan(planPath)).data?.checks ?? [];
+
+// The plan's checks as commit `ref` has them: checks.json, else the brief
+// Checks in PLAN.md. Null when the ref has neither.
+function checksAt(root, ref, rel, checksPath) {
+  const show = (p) => git(root, ['show', `${ref}:${p}`]);
+  const json = show(relative(root, checksPath));
+  if (json !== null) { try { return JSON.parse(json).checks ?? []; } catch { return null; } }
+  const text = show(rel);
+  return text === null ? null : briefChecks(parsePlan(text));
+}
+
 const alive = (pid) => { try { process.kill(pid, 0); return true; } catch (e) { return e.code === 'EPERM'; } };
 
 function defaultBranch(root) {
@@ -155,6 +166,9 @@ export async function runPlan(root, planPath, opts = {}) {
   try {
     const main = defaultBranch(root);
     const cur = git(root, ['branch', '--show-current'])?.trim();
+    // Where the owner approved the checks: the commit the run starts from,
+    // or the default branch when it starts on jig/<slug> itself.
+    const from = cur === target ? main : headSha(root, { short: false });
     if (cur !== target) {
       const exists = git(root, ['rev-parse', '--verify', '-q', `refs/heads/${target}`]) !== null;
       if (git(root, exists ? ['switch', '-q', target] : ['switch', '-q', '-c', target]) === null) { report.stop = 'refused'; return refuse(`could not switch to ${target}`); }
@@ -169,11 +183,20 @@ export async function runPlan(root, planPath, opts = {}) {
       report.stop = 'refused';
       return refuse(why);
     }
+    // An existing jig/<slug> can hold checks an earlier unattended run
+    // weakened: they must keep every check of `from`, unloosened.
+    const base = checksAt(root, from, rel, planChecks(planPath, plan).path);
+    const weaker = base ? loosened(snapshot(base), snapshot(checkSet(planPath))) : null;
+    if (!weaker || weaker.length) {
+      if (cur && cur !== target) git(root, ['switch', '-q', cur]);
+      report.stop = 'refused';
+      return refuse(weaker ? `the checks on ${target} are weaker than on ${from === main ? main : 'the branch the run started from'}: ${weaker.map((c) => `${c.id} (${c.why})`).join(', ')}; review them before running` : `no copy of ${rel}'s checks on ${from} to compare ${target} with; run from the branch the plan was approved on`);
+    }
     const wanted = plan.slices.filter((s) => s.state !== 'dropped').map((s) => s.id);
     const start = headSha(root, { short: false });
     const mainSha = git(root, ['rev-parse', '-q', '--verify', `refs/heads/${main}`])?.trim() ?? null;
-    const checksPath = planChecks(planPath, plan).path;
-    const checksHash = checksPath ? hash(checksPath) : null;
+    // Every field of every check, from checks.json or a brief plan's PLAN.md.
+    const checksAtStart = JSON.stringify(checkSet(planPath));
     const logBefore = new Set(logEntries(plan));
     let state = driverVerify(root, planPath, wanted);
     let prevFails = null;
@@ -192,7 +215,10 @@ export async function runPlan(root, planPath, opts = {}) {
       const working = wanted.find((id) => !doneNow.has(id));
 
       // Verify runs synchronously, so a signal that came during it is only
-      // handled once the event loop turns: let it, before spending more.
+      // handled at the loop's next poll. This code can be running inside a
+      // poll-phase callback (the last session's close), where one immediate
+      // runs before any further poll; the second runs only after one.
+      await setImmediate();
       await setImmediate();
       if (report.stop) break;
       const before = headSha(root, { short: false });
@@ -222,7 +248,7 @@ export async function runPlan(root, planPath, opts = {}) {
       if (!s.started) { stop('claude-missing', `could not start ${process.env.JIG_CLAUDE || 'claude'}: ${s.stderr.trim()}`); break; }
       if (s.timedOut) { stop('timeout', `session ${i + 1} ran past ${o.timeoutMin} min and was stopped`); break; }
       if (s.code !== 0 || !result || result.is_error) { stop('session-failed', `session ${i + 1} exited ${s.code}${result?.subtype ? ` (${result.subtype})` : ''}: ${s.stderr.trim().split('\n').pop() ?? ''}`); break; }
-      if (checksPath && hash(checksPath) !== checksHash) { stop('checks-changed', `${relative(root, checksPath)} changed during session ${i + 1}; the run's checks are fixed when it starts`); break; }
+      if (JSON.stringify(checkSet(planPath)) !== checksAtStart) { stop('checks-changed', `the checks changed during session ${i + 1}; the run's checks are fixed when it starts`); break; }
       if (git(root, ['branch', '--show-current'])?.trim() !== target) { stop('branch-changed', `session ${i + 1} left ${target}`); break; }
       if (mainSha && git(root, ['rev-parse', '-q', '--verify', `refs/heads/${main}`])?.trim() !== mainSha) { stop('default-moved', `${main} moved during session ${i + 1}; jig run never commits there`); break; }
       if (blocked) { stop('blocked', blocked.replace(/^-\s*/, '')); break; }

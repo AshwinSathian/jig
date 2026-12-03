@@ -212,6 +212,33 @@ test('reads the plan from jig/<slug>: a draft there is refused and the branch pu
   assert.equal(existsSync(join(dir, '.git/jig/run.lock')), false, 'lock released');
 });
 
+test('refuses a jig/<slug> whose checks are weaker than the approved ones', () => {
+  const { dir, g } = repo();
+  const start = branch(dir);
+  g('switch', '-qc', 'jig/demo');
+  const checks = join(dir, 'docs/plans/demo/checks.json');
+  writeFileSync(checks, readFileSync(checks, 'utf8').replace('test -f s1.txt', 'true'));
+  g('commit', '-qam', 'an earlier run loosened C1');
+  g('switch', '-q', start);
+  const r = run(dir, [S1, S2]);
+  assert.equal(r.status, 2, r.out);
+  assert.equal(r.calls.length, 0);
+  assert.match(r.out, /C1 \(cmd\)/);
+  assert.equal(branch(dir), start);
+});
+
+test('a brief plan: editing a Checks: line in PLAN.md stops the run', () => {
+  const { dir, g } = repo();
+  const plan = join(dir, 'docs/plans/demo/PLAN.md');
+  writeFileSync(plan, readFileSync(plan, 'utf8').replace(/Checks: C1\n/, 'Checks: `test -f s1.txt`\n').replace('Checks: C2\n', 'Checks: `test -f s2.txt`\n'));
+  g('rm', '-q', 'docs/plans/demo/checks.json');
+  g('commit', '-qam', 'brief checks');
+  const weakened = readFileSync(plan, 'utf8').replace('`test -f s2.txt`', '`true`');
+  const r = run(dir, [{ files: { 's1.txt': '1', 'docs/plans/demo/PLAN.md': weakened }, done: 'S1' }, S2]);
+  assert.equal(r.report?.stop, 'checks-changed', r.out);
+  assert.equal(r.calls.length, 1);
+});
+
 test('a slice the session drops stops the run; its checks are not skipped', () => {
   const { dir } = repo();
   const r = run(dir, [{ ...S1, drop: 'S2' }, S2]);
