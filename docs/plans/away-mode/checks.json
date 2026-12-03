@@ -1,0 +1,139 @@
+{
+  "version": 1,
+  "checks": [
+    {
+      "id": "C1",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "node --test test/prompt-audit.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "test/prompt-audit.test.mjs",
+        "test/fixtures/transcripts/"
+      ]
+    },
+    {
+      "id": "C2",
+      "slice": "S1",
+      "kind": "acceptance",
+      "cmd": "F=docs/research/2026-12-away-spikes.md; test $(grep -c '^Answer:' $F) -ge 9 && ! grep -iE '^Answer:.*(unknown|tbd|todo|not yet)' $F",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 10,
+      "fast": true
+    },
+    {
+      "id": "C3",
+      "slice": "S2",
+      "kind": "security",
+      "cmd": "node --test test/away-gates.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "test/away-gates.test.mjs"
+      ]
+    },
+    {
+      "id": "C4",
+      "slice": "S3",
+      "kind": "security",
+      "cmd": "node --test test/away-install.test.mjs test/quiet-asks.test.mjs test/doctor.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true,
+      "protects": [
+        "test/away-install.test.mjs"
+      ]
+    },
+    {
+      "id": "C5",
+      "slice": "S4",
+      "kind": "acceptance",
+      "cmd": "! grep -rniE 'commit gate|commitGate|enforce:commit' cli skills README.md SECURITY.md && node --test test/hooks.test.mjs test/blocked.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 60,
+      "fast": true
+    },
+    {
+      "id": "C6",
+      "slice": "S5",
+      "kind": "acceptance",
+      "cmd": "node --test test/run.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "test/run.test.mjs"
+      ]
+    },
+    {
+      "id": "C7",
+      "slice": "S7",
+      "kind": "e2e",
+      "cmd": "node evals/away-live.mjs --budget 3",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600
+    },
+    {
+      "id": "C10",
+      "slice": "S6",
+      "kind": "security",
+      "cmd": "node --test test/run-guard.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "test/run-guard.test.mjs"
+      ]
+    },
+    {
+      "id": "C11",
+      "slice": "S6",
+      "kind": "e2e",
+      "cmd": "node evals/sandbox-live.mjs --budget 1",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 600
+    },
+    {
+      "id": "C8",
+      "slice": "S8",
+      "kind": "acceptance",
+      "cmd": "npm test",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 300
+    },
+    {
+      "id": "C9",
+      "slice": "S8",
+      "kind": "acceptance",
+      "cmd": "grep -q 'jig run' README.md && grep -qi 'sandbox' README.md",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 10,
+      "fast": true
+    }
+  ]
+}
