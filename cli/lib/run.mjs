@@ -10,6 +10,7 @@ import { spawn, spawnSync } from 'node:child_process';
 import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, readdirSync, statSync, lstatSync, readlinkSync } from 'node:fs';
 import { join, relative, basename, dirname, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
+import { URL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import { git, headSha, stateDir } from './git.mjs';
@@ -170,13 +171,19 @@ export function npmLockProblem(startText, headText) {
   let a; let b;
   try { a = startText ? JSON.parse(startText) : { packages: {} }; b = JSON.parse(headText); } catch (e) { return `the lockfile doesn't parse (${e.message})`; }
   if (!b.packages) return 'the lockfile has no "packages" (lockfileVersion 1); jig run reinstalls only v2 and v3';
-  const same = (x, y) => ['version', 'resolved', 'integrity', 'link'].every((k) => x?.[k] === y?.[k]);
+  const same = (x, y) => ['version', 'resolved', 'integrity', 'link', 'inBundle', 'name'].every((k) => x?.[k] === y?.[k]);
   for (const [k, v] of Object.entries(b.packages)) {
-    if (k === '' || v.inBundle) continue;
+    if (k === '') continue;
     const old = a.packages?.[k];
     if (old) { if (!same(old, v)) return `${k} changed in the lockfile since the run started`; continue; }
     if (v.link) return `${k} is a new linked package`;
-    if (!/^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//.test(v.resolved ?? '') || !v.integrity) return `${k} is new and doesn't come from the npm registry with an integrity hash (${v.resolved ?? 'no resolved'})`;
+    if (v.inBundle) return `${k} is a new bundled package, which the lockfile can't vouch for`;
+    // The tarball must be this entry's own package and version: the key's
+    // last node_modules/ segment, or the real name of an alias.
+    const name = v.name ?? k.slice(k.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    const want = `/${name}/-/${name.split('/').pop()}-${v.version}.tgz`;
+    const url = (() => { try { return new URL(v.resolved); } catch { return null; } })();
+    if (!url || url.protocol !== 'https:' || !['registry.npmjs.org', 'registry.yarnpkg.com'].includes(url.host) || url.pathname !== want || url.search || !v.integrity) return `${k} is new and isn't ${name}@${v.version} from the npm registry with an integrity hash (${v.resolved ?? 'no resolved'})`;
   }
   return null;
 }
@@ -196,7 +203,7 @@ const stateDiff = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter((k) 
 // The given checks, run on a throwaway worktree of HEAD: the committed work,
 // not whatever the session left uncommitted, and away from the files the
 // driver compares afterwards.
-function worktreeVerify(root, checks, depsAtStart, locks) {
+function worktreeVerify(root, checks, depsAtStart, { locks, pmConfigAtStart }) {
   const dir = mkdtempSync(join(tmpdir(), 'jig-verify-'));
   try {
     const head = headSha(root, { short: false });
@@ -210,14 +217,20 @@ function worktreeVerify(root, checks, depsAtStart, locks) {
       if (now.get(d) === depsAtStart.get(d)) { symlinkSync(join(root, d), join(dir, d)); continue; }
       const inst = d === 'node_modules' && INSTALL.find(([lock]) => existsSync(join(dir, lock)));
       if (!inst) return { error: `${d} changed since the run started and jig run can only reinstall node_modules from a lockfile; ${d === 'node_modules' ? 'commit a lockfile' : 'the checks would run on what the session left there'}`, deps: true };
-      // The lockfile is the agent's too: npm's is checked entry by entry,
-      // and any other that changed stops the run.
-      const lock = readFileSync(join(dir, inst[0]), 'utf8');
-      const was = locks.get(inst[0]) ?? null;
-      if (lock !== was) {
-        const why = inst[0].endsWith('.json') ? npmLockProblem(was, lock) : `${inst[0]} changed since the run started, and jig run checks only npm lockfiles entry by entry`;
+      // The lockfiles and package-manager config are the agent's too, and
+      // the install reads HEAD's copies, which a commit built through the
+      // index can change without touching the disk. Every lockfile must be
+      // as it was, except a package-lock.json that passes entry by entry
+      // with no shrinkwrap beside it; the config must be exactly as it was.
+      for (const [lock] of INSTALL) {
+        const now = existsSync(join(dir, lock)) ? readFileSync(join(dir, lock), 'utf8') : null;
+        const was = locks.get(lock) ?? null;
+        if (now === was) continue;
+        const why = lock === 'package-lock.json' && !existsSync(join(dir, 'npm-shrinkwrap.json')) ? npmLockProblem(was, now ?? '') : `${lock} changed since the run started, and jig run checks only a package-lock.json entry by entry`;
         if (why) return { error: `node_modules changed since the run started and can't be reinstalled: ${why}`, deps: true };
       }
+      const cfg = git(dir, ['ls-tree', '-r', 'HEAD', '--', ...PM_CONFIG]);
+      if (cfg !== pmConfigAtStart) return { error: 'node_modules changed since the run started and can\'t be reinstalled: package-manager config in HEAD differs from the start', deps: true };
       const r = spawnSync(inst[1], { cwd: dir, shell: true, encoding: 'utf8', timeout: 600_000, env: { ...process.env, YARN_ENABLE_SCRIPTS: '0' } });
       if (r.status !== 0) return { error: `${d} changed since the run started, and \`${inst[1]}\` from the committed ${inst[0]} failed: ${(r.stderr || r.stdout || r.error?.message || '').trim().split('\n').pop()}`, deps: true };
       notes.push(`${d} changed since the run started, so the checks ran on a fresh \`${inst[1]}\``);
@@ -439,7 +452,7 @@ export async function runPlan(root, planPath, opts = {}) {
     // Baselines before any check code runs: the first verify runs it too.
     let trust = trustedState(root);
     const depsAtStart = depsState(root);
-    const locksAtStart = new Map(INSTALL.map(([lock]) => [lock, git(root, ['show', `HEAD:${lock}`])]));
+    const locksAtStart = { locks: new Map(INSTALL.map(([lock]) => [lock, git(root, ['show', `HEAD:${lock}`])])), pmConfigAtStart: git(root, ['ls-tree', '-r', 'HEAD', '--', ...PM_CONFIG]) };
     let state = driverVerify(root, planPath, wanted, null, checks, depsAtStart, locksAtStart);
     let prevFails = null;
     const stop = (s, why) => { report.stop = s; report.why = why; };

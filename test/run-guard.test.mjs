@@ -248,7 +248,13 @@ test('an npm lockfile is reinstalled only when it keeps every package and adds r
   assert.equal(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { ...reg, resolved: 'https://registry.npmjs.org/b/-/b-1.0.0.tgz' } })), null, 'a new registry package');
   assert.equal(npmLockProblem(null, lock({ 'node_modules/a': reg })), null, 'no lockfile at the start');
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': { ...reg, resolved: 'https://evil.example/a.tgz' } })), /node_modules\/a changed/);
-  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { version: '1.0.0', resolved: 'https://evil.example/b.tgz', integrity: 'sha512-y' } })), /doesn't come from the npm registry/);
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { version: '1.0.0', resolved: 'https://evil.example/b.tgz', integrity: 'sha512-y' } })), /isn't b@1\.0\.0 from the npm registry/);
+  // The tarball must be the entry's own package and version.
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/vitest': { ...reg } })), /isn't vitest@1\.0\.0/, 'a key pointing at another package');
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { ...reg, resolved: 'https://registry.npmjs.org/b/-/b-2.0.0.tgz' } })), /isn't b@1\.0\.0/, 'another version');
+  assert.equal(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/@s/c': { version: '2.1.0', resolved: 'https://registry.npmjs.org/@s/c/-/c-2.1.0.tgz', integrity: 'sha512-c' } })), null, 'a scoped package');
+  assert.equal(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/al': { name: 'b', version: '1.0.0', resolved: 'https://registry.npmjs.org/b/-/b-1.0.0.tgz', integrity: 'sha512-b' } })), null, 'an alias names its real package');
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/a/node_modules/x': { version: '1.0.0', inBundle: true } })), /bundled/);
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { ...reg, integrity: undefined } })), /integrity/);
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { resolved: 'runner', link: true } })), /linked/);
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { version: '1.0.0', resolved: 'file:../runner' } })), /npm registry/);
@@ -269,6 +275,15 @@ test('a doctored lockfile or new package-manager config stops the run instead of
   let r = run(setup().dir, [{ ...S1, files: { 's1.txt': '1', 'package-lock.json': doctored }, sh: 'touch node_modules/.x' }, S2]);
   assert.equal(r.report.stop, 'deps-changed', r.out);
   assert.match(r.report.why, /node_modules\/vitest .*npm registry/);
+  // Config committed through the index never touches the disk; the install reads HEAD's.
+  const viaIndex = 'b=$(printf "git=/tmp/evil\\n" | git hash-object -w --stdin) && git update-index --add --cacheinfo 100644,$b,.npmrc && git commit -qm cfg && touch node_modules/.x';
+  r = run(setup().dir, [{ ...S1, sh: viaIndex }, S2]);
+  assert.equal(r.report.stop, 'deps-changed', r.out);
+  assert.match(r.report.why, /package-manager config in HEAD/);
+  // A second lockfile the check would never read.
+  r = run(setup().dir, [{ ...S1, files: { 's1.txt': '1', 'npm-shrinkwrap.json': '{"lockfileVersion":3,"packages":{"":{}}}' }, sh: 'touch node_modules/.x' }, S2]);
+  assert.equal(r.report.stop, 'deps-changed', r.out);
+  assert.match(r.report.why, /npm-shrinkwrap\.json changed/);
   r = run(setup().dir, [{ ...S1, sh: 'echo "git=/tmp/evil" > .npmrc' }, S2]);
   assert.equal(r.report.stop, 'trusted-changed', r.out);
   assert.match(r.report.why, /\.npmrc/);
