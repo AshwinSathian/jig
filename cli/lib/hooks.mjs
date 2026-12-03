@@ -1,6 +1,8 @@
 // Hook entry points. Each reads the hook JSON on stdin and prints a hook
 // response (or nothing). Rules, with reasons in docs/research/m0-spikes.md:
 // - never return permissionDecision "allow": that would skip the user's prompts
+// - never "ask" when nobody can answer (auto, dontAsk, bypassPermissions or
+//   JIG_AWAY=1): deny with a reason to defer instead (docs/plans/away-mode)
 // - never run repo-defined commands: checks.json is untrusted input
 // - append short context, and don't repeat it
 import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, lstatSync, readlinkSync, appendFileSync, realpathSync } from 'node:fs';
@@ -12,6 +14,7 @@ import { activePlans, doingSlice, sliceTouch, statusSummary, plansDir } from './
 import { loadChecks, planChecks, briefChecks, validateChecks, snapshot, loosened, applyEdit } from './checks.mjs';
 import { evidence, workTree, readJsonl } from './verify.mjs';
 import { parsePlan, logEntries } from './plan.mjs';
+import { today } from './scaffold.mjs';
 
 const off = (name) => {
   const v = (process.env.JIG_HOOKS_OFF ?? '').split(',').map((s) => s.trim());
@@ -30,16 +33,23 @@ function rootOf(input) {
   return repoRoot(cwd) ?? cwd;
 }
 
+// Best effort: a state dir or file that can't be read or written (read-only
+// .git, a full disk, a directory where the file goes) leaves the hook working
+// from defaults. A throw here would drop the hook's ask or deny with it.
 function sessionState(root, input) {
-  const dir = join(stateDir(root), 'sessions');
-  if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
-  const file = join(dir, `${sid(input)}.json`);
   let data = { editedAt: 0, warned: [] };
-  if (existsSync(file)) {
-    try { data = { ...data, ...JSON.parse(readFileSync(file, 'utf8')) }; }
-    catch { process.stderr.write(`jig: ignoring unreadable session state ${file}\n`); }
-  }
-  return { data, save: () => writeFileSync(file, JSON.stringify(data)) };
+  let file = null;
+  try {
+    const dir = join(stateDir(root), 'sessions');
+    if (!existsSync(dir)) mkdirSync(dir, { recursive: true });
+    file = join(dir, `${sid(input)}.json`);
+    if (existsSync(file)) data = { ...data, ...JSON.parse(readFileSync(file, 'utf8')) };
+  } catch (e) { process.stderr.write(`jig: ignoring unreadable session state (${e.message})\n`); }
+  const save = () => {
+    if (!file) return;
+    try { writeFileSync(file, JSON.stringify(data)); } catch (e) { process.stderr.write(`jig: could not save session state (${e.message})\n`); }
+  };
+  return { data, save };
 }
 
 // `a/b/` covers everything below a/b; `*` and `**` are simple wildcards.
@@ -787,6 +797,51 @@ export function failedRounds(records, id) {
 
 const HANDLERS = { 'session-start': sessionStart, 'pre-edit': preEdit, 'pre-bash': preBash, stop };
 
+// Modes where a prompt waits for a person who isn't there: an ask in auto
+// mode skips the classifier and has no timeout, and in -p it's a denial
+// nobody sees. JIG_AWAY=1 says the same for any mode.
+const AWAY_MODES = ['auto', 'dontAsk', 'bypassPermissions'];
+export const isAway = (input) => process.env.JIG_AWAY === '1' || AWAY_MODES.includes(input.permission_mode);
+
+// Codex's circuit breaker: after this many denials a deny says stop.
+const ROW = 3;
+const SESSION = 10;
+
+// An ask, turned into what an unattended session can act on. A CI workflow
+// edit (gate rules) becomes a note: the agent records it and the owner reads
+// it before the branch is pushed. Every other ask guards the evidence, so it
+// becomes a deny that says to defer the question and carry on. Each deny
+// counts towards the breaker; any other call ends a run of denials.
+function unattended(input, out, gate) {
+  const hs = out?.hookSpecificOutput;
+  // State only in a repo: outside one, stateDir would create .jig-state in cwd.
+  const root = repoRoot(input.cwd ?? process.env.CLAUDE_PROJECT_DIR ?? process.cwd());
+  if (hs?.permissionDecision !== 'ask') {
+    if (root) {
+      const st = sessionState(root, input);
+      if (st.data.denials?.row) { st.data.denials.row = 0; st.save(); }
+    }
+    return out;
+  }
+  const mode = input.permission_mode && process.env.JIG_AWAY !== '1' ? `permission mode ${input.permission_mode}` : 'JIG_AWAY=1';
+  const ctx = hs.additionalContext ? { additionalContext: hs.additionalContext } : {};
+  if (gate === 'rules') {
+    const note = `${hs.permissionDecisionReason} Nobody is here to read it now (${mode}), so jig doesn't ask: append "- ${today()}: Deferred: <what this change does and why>" to the active plan's Log (with no active plan, list it in your final message), so the owner reads it before this branch is pushed.`;
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: [note, hs.additionalContext].filter(Boolean).join(' ') } };
+  }
+  // ponytail: read-modify-write with no lock; parallel tool calls can undercount. The driver enforces the breaker under jig run.
+  let d = { row: 1, total: 1 };
+  if (root) {
+    const st = sessionState(root, input);
+    d = st.data.denials = { row: (st.data.denials?.row ?? 0) + 1, total: (st.data.denials?.total ?? 0) + 1 };
+    st.save();
+  }
+  const next = d.row >= ROW || d.total >= SESSION
+    ? `That is ${d.row >= ROW ? `${d.row} jig denials in a row` : `${d.total} jig denials this session`}. Stop working around it: append "- ${today()}: Blocked: <what keeps being denied, and why the work needs it>" to the active plan's Log (with no active plan, say so in your final message) and end the session.`
+    : `Nobody is here to answer (${mode}), so jig denies this instead of asking. Don't reach the same result another way (Bash, a script, another path). Append "- ${today()}: Deferred: <the question>; proceeding on <the assumption you make>" to the active plan's Log (with no active plan, list it in your final message) and carry on with work that doesn't depend on the answer. If the answer decides a one-way door (schema, public API, auth, data deletion, a new dependency, production), append "- ${today()}: Blocked: <the question>" instead and stop.`;
+  return { hookSpecificOutput: { hookEventName: 'PreToolUse', permissionDecision: 'deny', permissionDecisionReason: `${hs.permissionDecisionReason} ${next}`, ...ctx } };
+}
+
 // JIG_GATES=observe logs every ask and block to .git/jig/observe.jsonl and
 // prints nothing; observe:<gate>,<gate> does that for the named gates only.
 // Use it to count false positives before a gate enforces. Gates: protects,
@@ -824,14 +879,17 @@ export function runHook(name) {
   try {
     const input = readStdin();
     const out = fn(input);
+    let shown = null;
     if (out) {
       const { gate, ...rest } = out;
       if (gate && observed(gate)) {
         observe(input, name, gate, rest);
         // A message for the owner is never observed away with the gate.
-        if (rest.systemMessage) emit({ systemMessage: rest.systemMessage });
-      } else emit(rest);
+        if (rest.systemMessage) shown = { systemMessage: rest.systemMessage };
+      } else shown = rest;
     }
+    if ((name === 'pre-edit' || name === 'pre-bash') && isAway(input)) shown = unattended(input, shown, out?.gate);
+    if (shown) emit(shown);
   } catch (e) {
     // Guardrails, not a security boundary (Bash can edit files without Edit):
     // an unexpected error must not block all work. The protected-file check

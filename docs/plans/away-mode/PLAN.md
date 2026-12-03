@@ -1,7 +1,7 @@
 # Away mode: jig that keeps working when the owner isn't there
 
 Status: building · Tier: full · Baseline: f703303 · Updated: 2026-12-03
-Now: S1 done. Next: S2 (every ask becomes a deny in away modes).
+Now: S2 done. Next: S3 (installs by mode, cd-aware local bins, cooldown check).
 
 ## Outcome
 In auto, dontAsk and bypassPermissions modes, no jig hook returns `ask`. A guarded action is denied, the agent logs `Deferred: <question; assumption it proceeded on>` and carries on, and the owner answers all deferred questions in one sitting. `jig run <plan>` builds an approved plan one fresh headless session per slice on a local `jig/<slug>` branch. Each session runs in Claude Code's sandbox with no MCP tools and only package registries on the network, so the agent can't rewrite an existing protected test, the checks, jig's evidence or another branch from inside the session. The driver checks every slice itself, in a separate worktree, and re-checks those files and refs afterwards and stops on a real stop condition or a cap, then writes one run report and notifies the owner.
@@ -53,7 +53,7 @@ Checks: C1, C2
 - Risk: newer builds write fewer `hook_success` records, so jig asks are undercounted. Detect: a fixture from a 2.1.333+ transcript. Fallback: match the "jig:" reason in the permission result.
 - Risk: the sandbox doesn't block a script's write. Detect: the S1 spike. Fallback: decision 6's hash and regression run catch it after the session, and the run stops.
 
-### S2: Every ask becomes a deny in away modes [todo]
+### S2: Every ask becomes a deny in away modes [done]
 Goal: decision 1 with the circuit breaker. C3 feeds a fixture to every ask site in each mode and asserts no `ask` in away modes, unchanged output in default, and the breaker's wording after 3 denials.
 Touch: `cli/lib/hooks.mjs`, `test/away-gates.test.mjs (new)`
 Checks: C3
@@ -98,3 +98,6 @@ Checks: C8, C9
 - 2026-12-03: Owner approved decisions 5 to 7 as written: sandbox per session with no MCP, driver-side verify with the unsandboxed-verify gap logged (srt left for a later plan), end-of-run review. Status: approved.
 - 2026-12-03 19:00: jig verify S1: C1 pass; C2 pass
 - 2026-12-03: S1 done. `evals/prompt-audit.mjs` counts prompts from transcripts, attributing a prompt to jig through the PreToolUse hook record and counting each tool call and session id once. Over 30 days: 366 jig asks of 597 prompts, 365 approved. The spikes (docs/research/2026-12-away-spikes.md, $0.13) settled every Assumption. Hooks get `permission_mode`. Hook denies don't count toward auto mode's pause. The sandbox and `Edit()` deny stop `sed -i` and script writes to a protected test and `.git/jig`, while hooks and `git commit` still work. Two findings change later slices: the auto-mode classifier let a made-up `npm install` and an unpinned `npx` run, so decision 2 takes its fallback (in auto mode, deny installs and runners the plan's Decisions don't name; S3); and npm needs `~/.npm` in `sandbox.filesystem.allowWrite`, so decision 5's settings add each package manager's cache (S6). No per-slice jig:review: S1 changes only eval tooling and docs, none of it in the npm package; decision 7's end-of-plan review covers it.
+- 2026-12-03 19:11: jig verify S2: C3 pass
+- 2026-12-03 19:17: jig verify S2: C3 pass
+- 2026-12-03: S2 done. Every ask from pre-edit and pre-bash goes through one function, `unattended()` in runHook. In auto, dontAsk or bypassPermissions, or with JIG_AWAY=1, an ask becomes a deny that says to defer the question and carry on, or to log Blocked for a one-way door. A CI workflow edit gets a note instead. After 3 denials in a row or 10 in a session, the deny says to stop. Default and acceptEdits still ask. jig:review round 1 found two Important problems, both confirmed by validators: a failed session-state write dropped the deny (the same fault already dropped the protected-test ask before this slice), and a deny outside a repo left `.jig-state/`. Fixed at the root: `sessionState` is now best-effort for every caller, and breaker state is kept only inside a repo. Round 2: ready, with 3 Nits (extra git spawns per away call, unlocked breaker counter, breaker can't trip when state is unwritable). The driver enforces the breaker under `jig run`, so the counter only changes wording. Interim until S3: auto-mode installs are denied.
