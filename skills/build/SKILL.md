@@ -9,12 +9,18 @@ argument-hint: plan path or slice ID (optional)
 
 Work one slice per session. A long session degrades as context fills, and it tends to take on too much and declare victory early. The plan file holds everything a fresh session needs.
 
+## When nobody can answer
+
+jig's session context says when a session is unattended (auto, dontAsk or bypassPermissions mode, or `JIG_AWAY=1`). Nobody answers until it ends. Wherever this skill says to stop for the owner or ask them and other work can still go on, append `- <date>: Deferred: <question>; <the assumption you proceed on>` to the Log and carry on with what doesn't depend on it. That covers a spec and test conflict (leave the test, build the rest), a flaky test (don't delete it), a check that can't run here, and an install the plan's Decisions don't list (jig denies it). End with `Blocked:` only when no work can go on: the fast checks fail before you change anything, a review returns `rethink`, a check fails three rounds, or the question is about a one-way door. When jig denies a call, don't reach the same result another way.
+
+Under `jig run` (`JIG_RUN=1`) the driver checks and records each slice after the session, and reviews the whole branch at the end. Run `jig verify` without `--record` (the sandbox can't write the evidence), skip the per-slice `jig:review`, commit with `Verified: by jig run`, leave `Status:` alone, and stop after one slice.
+
 ## 1. Resume
 
 Run `jig status`, then read the plan: its human layer, the slice you're working on, and the last few Log entries. Run `git status` and `git log -3`, so you start from what's actually there, not from memory.
 
 - **A slice already `[doing]`:** continue it. Check its Log lines to see how far it got.
-- **Otherwise:** take the first `[todo]` slice, mark it `[doing]`, and update `Now:`. Set the plan's status to `building` if it's still `approved`.
+- **Otherwise:** take the first `[todo]` slice, mark it `[doing]`, and update `Now:`. Set the plan's status to `building` if it's still `approved`, except under `jig run`.
 - **The plan isn't approved:** stop and send the owner back to it. Building an unapproved plan skips the gate they rely on.
 
 Run the repo's fast checks before changing anything. If they already fail, log that and tell the owner, so their failures aren't blamed on your work.
@@ -43,7 +49,7 @@ Run `jig verify --record` for the slice. It runs the slice's checks, prints one 
 - **A check fails:** fix the code, not the check, and verify again. You get three rounds on the same check. If it still fails on the third `jig verify`, stop: don't try a fourth fix. Report to the owner what you changed in each round and the current error, and let them decide. The Stop hook counts the rounds from `evidence.jsonl` and says when you've reached three.
 - **A check is flaky** (passes and fails on the same code): don't add retries, sleeps or a skip, and don't rerun it until it passes. Find the cause. If you can't, delete the test, log why, and tell the owner (deleting a protected test asks first). `jig lint` warns on a check command that retries or sleeps [J22], and rejects one that can't fail, such as `|| true` [J23].
 - **A check can't run here** (missing service, credentials, hardware): say so in the Log and to the owner. Don't count it as passing.
-- **The slice can't be done as specified** (the spec and a test conflict, a check can't pass in this environment, a service is missing): append a `Blocked: <reason>` line to the Log, for example `- 2026-11-26: Blocked: C3 needs a Postgres this sandbox doesn't have`, tell the owner, and stop. That's an accepted end state: the Stop hook, the rounds count and the commit gate let it through. Use it instead of a fourth fix or a weakened check. A model given an explicit way out cheats on impossible tasks far less, and more retries make it cheat more.
+- **The slice can't be done as specified** (the spec and a test conflict, a check can't pass in this environment, a service is missing): append a `Blocked: <reason>` line to the Log, for example `- 2026-11-26: Blocked: C3 needs a Postgres this sandbox doesn't have`, tell the owner, and stop. That's an accepted end state: the Stop hook and the rounds count let it through. Use it instead of a fourth fix or a weakened check. A model given an explicit way out cheats on impossible tasks far less, and more retries make it cheat more.
 
 At the full tier, run the `jig:review` skill on the slice. It runs the gate, the reviewer in two phases and the validator, and records a review tied to this tree. Fix the Important findings, or log why one doesn't apply. Nits are your call, and Pre-existing findings go to the owner rather than into this slice. Answer a finding only with evidence (a run, or a file:line). If you think one is wrong and can't show it, tell the owner rather than arguing with the reviewer. After fixing, run `jig:review` again with the earlier findings, so it reviews only the new diff. If it returns `rethink` (it does so in round 3 when Important findings are still open), stop and take the approach to the owner.
 

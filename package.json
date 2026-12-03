@@ -1,6 +1,6 @@
 {
   "name": "jig-plan",
-  "version": "2.7.1",
+  "version": "2.8.0",
   "description": "Planning and build harness for Claude Code: plans sized to the task, acceptance checks written before the code, fresh-context review, and hooks that ask before test edits and installs and send 'done' back until the checks run.",
   "keywords": [
     "claude-code",

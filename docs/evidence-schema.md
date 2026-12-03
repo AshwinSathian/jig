@@ -78,7 +78,7 @@ One line per ask or block that a gate in observe mode logged instead of raising 
 | `v` | Schema version, `1` |
 | `t` | When the hook ran |
 | `hook` | `pre-edit`, `pre-bash` or `stop` |
-| `gate` | `protects`, `freeze`, `install`, `tree`, `rounds`, `rules` or `commit` |
+| `gate` | `protects`, `freeze`, `install`, `tree`, `rounds` or `rules` (`commit` in logs from before 2.8) |
 | `session` | The Claude Code session id, with characters other than letters, digits, `.`, `_` and `-` replaced by `_` |
 | `decision` | `ask` or `block`: what the gate would have done |
 | `reason` | The text the gate would have shown |

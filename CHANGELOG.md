@@ -1,5 +1,17 @@
 # Changelog
 
+## 2.8.0 (2026-12-04)
+
+Away mode: jig keeps working when nobody is there to answer. Over 30 days of my own sessions, jig caused 366 of 597 permission prompts, and 365 were approved. The [plan](docs/plans/away-mode/PLAN.md) has the decisions and the review rounds behind each change.
+
+- **No asks when nobody can answer.** In auto, dontAsk and bypassPermissions modes, or with `JIG_AWAY=1`, every jig ask becomes a deny that tells the agent to log `Deferred: <question>; <assumption>` and carry on, or `Blocked:` for a one-way door. After 3 denials in a row or 10 in a session, the deny says to stop. A CI workflow edit gets a note to defer instead. Default and acceptEdits modes still ask.
+- **Decided installs pass in auto mode.** An install reaches the auto-mode classifier only when a committed decision with `Decided:` lists the package in a new `Packages:` field (`Packages: \`ms@2.1.3\``, `pypi:requests==2.32.3`) and the command names no other source; any other install is denied. The classifier alone let a made-up package and an unpinned `npx` through in our spike. In default mode, a leading `cd` into the repo now judges `npx tsc` and the like from that directory, so a tool already installed there no longer asks.
+- **`jig run`** builds an approved plan unattended on a local `jig/<slug>` branch, one `claude -p` session per slice, capped by default at $10 in all and 5 build sessions, plus its review sessions. Each session runs in Claude Code's sandbox with generated settings: package registries only, no MCP, and no writes to the checks, protected tests, jig's records, git config and hooks, `.claude/` or package-manager config. jig runs the checks itself in a throwaway worktree, writes the evidence, and stops on a changed check, protected test, ref or record, a `Blocked:` line, a stuck check, a session with no commit, the denial breaker or a cap. A run that ships ends with one review of the branch, and exits 0 only on `ready`; a slice with tamper signals is reviewed at once. Every run writes `.git/jig/runs/<time>.md` and notifies you (`JIG_NOTIFY`). It needs macOS, or Linux with bubblewrap and socat.
+- **The skills know when nobody can answer.** build, plan and review each have a "When nobody can answer" section; the plan skill leaves an unattended plan at draft. jig-reviewer gains a `gamed-check` class: inputs special-cased to the test, comparison overloads, environment sniffing, weakened fixtures and replaced runners.
+- **The commit gate is gone.** It only ever observed, and its logs held 298 would-be asks and none it made. `JIG_GATES=enforce:commit` no longer does anything, and `jig doctor` D9 says so, along with any other `JIG_GATES` value jig doesn't read.
+- **`jig doctor` D8** reports a missing release-age cooldown (`min-release-age` for npm 11.10+, `minimumReleaseAge` for pnpm), which stops a package published in the last day from installing.
+- **Evals.** `evals/prompt-audit.mjs` counts the prompts each tool caused, from your transcripts. `evals/sandbox-live.mjs` shows the OS sandbox alone stops `sed -i` and a script writing a protected test (about $0.01). `evals/away-live.mjs` runs a real two-slice `jig run`: in 11 runs on Sonnet 5.5 a build session cost $0.12 to $0.23, the end-of-run review $0.13 to $0.51 and a whole run $0.39 to $0.75 (`evals/results/away-live-2026-12-04.json`).
+
 ## 2.7.1 (2026-11-30)
 
 Docs and metadata only; no behaviour changes.

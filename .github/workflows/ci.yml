@@ -17,6 +17,8 @@ jobs:
       - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
         with: { node-version: "${{ matrix.node }}" }
       - run: git config --global user.email ci@example.com && git config --global user.name ci
+      # jig run refuses to start without Claude Code's sandbox, which on Linux needs these.
+      - run: sudo apt-get update -q && sudo apt-get install -y bubblewrap socat
       - run: npm test
       - run: node cli/jig.mjs lint evals/fixtures/plans/good docs/plans
       - run: node cli/jig.mjs lint --no-paths evals/fixtures/plans/produced

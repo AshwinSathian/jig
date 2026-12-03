@@ -60,7 +60,7 @@ Checks: C1, C2
 The sections are, in this order [J04]: Outcome, Decisions, Out of scope, Questions, Assumptions, Slices, Log. Everything before `## Slices` is the **human layer**, the part the owner approves. Slices and Log are the **agent layer**.
 
 - **Outcome** needs a `Done when:` list in which each item names a command in backticks or a check ID [J05].
-- **Decisions**: every item gives a `Reason:` [J14]. Mark one-way doors `[one-way]`. Once the status is past `draft`, every one-way item also needs `Decided: <who> <date>` [J14]. One-way doors are:
+- **Decisions**: every item gives a `Reason:` [J14]. Mark one-way doors `[one-way]`. Once the status is past `draft`, every one-way item also needs `Decided: <who> <date>` [J14]. A decision that adds dependencies lists them in a `Packages:` field, each in backticks, tagged by ecosystem unless npm (`pypi:`, `crates:`, `rubygems:`, `go:`, `packagist:`, `conda:`, `nuget:`, `brew:`, `deno:`; an unknown tag never matches): `Packages: `left-pad@1.3.0`, `pypi:requests==2.32.3``. A version, when given, must match exactly. In auto mode jig lets an install through to the classifier only when a signed decision lists it there; names in the prose don't count. One-way doors are:
   - schema and partition-key design
   - public API contracts
   - the auth model

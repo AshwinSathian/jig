@@ -8,7 +8,7 @@ const reasonKey = (r) => String(r ?? '').replace(/\b[0-9a-f]{7,40}\b/g, '<id>');
 
 export function observeSummary(root, { top = 5 } = {}) {
   const events = readJsonl(root, 'observe.jsonl').filter((e) => typeof e.t === 'number');
-  if (!events.length) return 'jig observe: no events in .git/jig/observe.jsonl (gates log there when observed: JIG_GATES=observe, and `commit` by default).';
+  if (!events.length) return 'jig observe: no events in .git/jig/observe.jsonl (gates log there when observed: JIG_GATES=observe or observe:<gates>).';
   const ts = events.map((e) => e.t);
   const count = (key) => [...events.reduce((m, e) => m.set(key(e), (m.get(key(e)) ?? 0) + 1), new Map())].sort((a, b) => b[1] - a[1]);
   const byGate = count((e) => `${e.gate}\0${e.decision}`);

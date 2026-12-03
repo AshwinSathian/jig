@@ -61,7 +61,9 @@ export function verifyPlan(root, planPath, opts = {}) {
   // After the checks: output they write must not make this record stale.
   const tree = workTree(root);
   const record = { v: 1, t: Date.now(), plan: rel, slice: opts.slice ?? null, fast: Boolean(opts.fast), logged, head: headSha(root, { short: false }), tree, checks, results: results.map(({ id, pass, exit, ms, why }) => ({ id, pass, exit, ms, ...(pass ? {} : { why: why.slice(0, 200) }) })) };
-  appendFileSync(join(stateDir(root), 'evidence.jsonl'), JSON.stringify(record) + '\n');
+  // Under jig run, .git/jig is outside the session's sandbox and the driver
+  // writes the evidence.
+  if (process.env.JIG_RUN !== '1') appendFileSync(join(stateDir(root), 'evidence.jsonl'), JSON.stringify(record) + '\n');
   if (logged) appendLog(planPath, logLine(results, opts.slice, changes));
   return { results, ...changes, tree };
 }

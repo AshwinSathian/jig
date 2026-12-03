@@ -5,7 +5,7 @@ import { homedir } from 'node:os';
 import { mkdirSync, realpathSync } from 'node:fs';
 import { createHash } from 'node:crypto';
 import { git } from './git.mjs';
-import { pathMatches } from './hooks.mjs';
+import { pathMatches, GATES } from './hooks.mjs';
 
 const read = (p) => { try { return readFileSync(p, 'utf8'); } catch { return null; } };
 const json = (p) => { try { return JSON.parse(readFileSync(p, 'utf8')); } catch { return null; } };
@@ -63,7 +63,7 @@ function ackPath(root, { create = false } = {}) {
   return join(dir, createHash('sha256').update(realpathSync(root)).digest('hex').slice(0, 32) + '.json');
 }
 
-export function diagnose(root) {
+export function diagnose(root, { home = homedir() } = {}) {
   const F = [];
   const add = (id, level, msg, fix = null) => F.push({ id, level, msg, fix });
   const pkg = json(join(root, 'package.json'));
@@ -156,6 +156,37 @@ export function diagnose(root) {
       if (missing.length) add('D6', 'gap', `package-lock.json is missing: ${missing.join(', ')}`, 'Run npm install and review the lockfile diff.');
       else add('D6', 'ok', 'lockfile matches package.json');
     } else if (locks.length) add('D6', 'ok', `lockfile present (${locks.join(', ')})`);
+  }
+  // D8: a release-age cooldown, so a package published minutes ago (the
+  // window in which slopsquats and hijacked releases do their damage) isn't
+  // installed. With installs unattended, it's the check that doesn't ask.
+  if (pkg) {
+    const ini = (f) => Number((read(f) ?? '').match(/^\s*min-release-age\s*=\s*(\d+)\s*$/m)?.[1] ?? NaN);
+    if (pm === 'pnpm') {
+      const set = (read(join(root, 'pnpm-workspace.yaml')) ?? '').match(/^minimumReleaseAge:\s*(\d+)\s*$/m);
+      const major = Number((pkg.packageManager ?? '').match(/^pnpm@(\d+)/)?.[1] ?? 0);
+      if (set ? Number(set[1]) > 0 : major >= 11) add('D8', 'ok', `pnpm waits before installing new releases (${set ? `minimumReleaseAge: ${set[1]} minutes` : `pnpm ${major} defaults to 1 day`})`);
+      else add('D8', 'gap', set ? 'pnpm-workspace.yaml sets minimumReleaseAge: 0, so a version published a minute ago installs' : 'pnpm installs versions published minutes ago (no minimumReleaseAge, and packageManager doesn\'t pin pnpm 11 or later)', 'Set minimumReleaseAge: 1440 in pnpm-workspace.yaml (minutes), or move to pnpm 11, where a day is the default.');
+    } else if (pm === 'npm') {
+      const days = [join(root, '.npmrc'), join(home, '.npmrc')].map(ini).find((n) => !Number.isNaN(n));
+      if (days > 0) add('D8', 'ok', `npm waits ${days} day${days > 1 ? 's' : ''} before installing new releases (min-release-age)`);
+      else add('D8', 'gap', days === 0 ? 'min-release-age=0, so npm installs versions published a minute ago' : 'npm installs versions published minutes ago (no min-release-age in the repo or user .npmrc)', 'Add min-release-age=1 to .npmrc (days; npm 11.10 or later). A fresh slopsquat or hijacked release then fails to install instead of running.');
+    } else add('D8', 'info', `doctor doesn't check ${pm}'s release-age setting`, `Check ${pm}'s docs for a minimum release age and set one.`);
+  }
+  // D9: a JIG_GATES value jig doesn't read. It is never an error at hook
+  // time, so a typo, or a gate that no longer exists (`commit`, 2.8), would
+  // otherwise change nothing without a word.
+  const gateSets = [['the environment', process.env.JIG_GATES], ...[join(root, '.claude/settings.json'), join(root, '.claude/settings.local.json'), join(home, '.claude/settings.json')]
+    .map((f) => [f.startsWith(home) && !f.startsWith(root) ? f.replace(home, '~') : f.slice(root.length + 1), json(f)?.env?.JIG_GATES])].filter(([, v]) => typeof v === 'string' && v.trim());
+  // One report per value: doctor run from a session sees settings' env in
+  // process.env too, and root can be home.
+  const seen = new Set();
+  for (const [where, v] of gateSets) {
+    if (seen.has(v.trim())) continue;
+    seen.add(v.trim());
+    const m = v.trim().match(/^observe(?::(.*))?$/);
+    const bad = !m ? [v.trim()] : (m[1] ?? '').split(',').map((g) => g.trim()).filter((g) => g && !GATES.includes(g));
+    if (bad.length) add('D9', 'gap', `JIG_GATES in ${where} has ${bad.map((b) => `"${b}"`).join(', ')}, which jig doesn't read${/commit/.test(v) ? ' (`commit` was removed in 2.8)' : ''}`, `Use observe or observe:<gates>, with gates from ${GATES.join(', ')}; or remove it.`);
   }
   // D7: a way to run the change, not only test it. Conservative: a gap only
   // for a clear app (a UI or server framework in runtime dependencies of a

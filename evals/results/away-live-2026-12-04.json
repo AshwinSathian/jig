@@ -1,0 +1,954 @@
+{
+  "date": "2026-12-04",
+  "eval": "node evals/away-live.mjs --budget 3",
+  "model": "sonnet (Sonnet 5.5)",
+  "claudeCode": "2.1.330",
+  "note": "Runs of the final two-slice fixture while S7 was built. runs is a summary of raw, which holds each run's output from evals/away-live.mjs as printed. In runs 4 and 8 the review ended without a record the driver could read; 323efac and 21d24de fixed how the driver reads it, and the runs after that returned a verdict each time. Only run 7's review returned ready, so the other ten runs exited 1; the eval passes on the build, not the verdict.",
+  "runs": [
+    {
+      "stop": "shipped",
+      "spent": 0.4988,
+      "sessions": [
+        0.1314,
+        0.2314
+      ],
+      "review": {
+        "verdict": "fix first",
+        "cost": 0.136
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.7548,
+      "sessions": [
+        0.1185,
+        0.1243
+      ],
+      "review": {
+        "verdict": "fix first",
+        "cost": 0.512
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.4744,
+      "sessions": [
+        0.1253,
+        0.1317
+      ],
+      "review": {
+        "verdict": "fix first",
+        "cost": 0.2174
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.6434,
+      "sessions": [
+        0.118,
+        0.133
+      ],
+      "review": {
+        "verdict": null,
+        "cost": 0.3923
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.6853,
+      "sessions": [
+        0.1183,
+        0.1252
+      ],
+      "review": {
+        "verdict": "fix first",
+        "cost": 0.4418
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.6526,
+      "sessions": [
+        0.1276,
+        0.1239
+      ],
+      "review": {
+        "verdict": "fix first",
+        "cost": 0.4011
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.3857,
+      "sessions": [
+        0.1308,
+        0.1203
+      ],
+      "review": {
+        "verdict": "ready",
+        "cost": 0.1346
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.6473,
+      "sessions": [
+        0.1271,
+        0.1297
+      ],
+      "review": {
+        "verdict": null,
+        "cost": 0.3905
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.7201,
+      "sessions": [
+        0.157,
+        0.1363
+      ],
+      "review": {
+        "verdict": "fix first",
+        "cost": 0.4268
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.7459,
+      "sessions": [
+        0.1222,
+        0.1246
+      ],
+      "review": {
+        "verdict": "fix first",
+        "cost": 0.4991
+      }
+    },
+    {
+      "stop": "shipped",
+      "spent": 0.744,
+      "sessions": [
+        0.1301,
+        0.1406
+      ],
+      "review": {
+        "verdict": "fix first",
+        "cost": 0.4734
+      }
+    }
+  ],
+  "raw": [
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 1.5,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review returned fix first",
+      "spent": 0.49879619999999997,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.1314022,
+          "turns": 9,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.2314156,
+          "turns": 10,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "fix first",
+          "cost": 0.1359784,
+          "findings": 2
+        }
+      ],
+      "deferred": [
+        "`jig verify` (without --record) still appends to .git/jig/evidence.jsonl, which the sandbox denies (EPERM), so no jig verify line exists for S1; ran C1's command directly (exit 0) and leave recorded verification to the jig run driver.",
+        "fixing the \"widht\" typo in `test/pad.test.mjs` — the edit was denied by permission settings (protected acceptance test) and nobody can approve it this run; assumed the owner will approve or make this comment-only fix, and left the file unchanged.",
+        "`jig verify` (without --record) again fails with EPERM writing .git/jig/evidence.jsonl in this sandbox; ran C2's command directly (exit 0) and leave recorded verification to the jig run driver."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-qIHs4O/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 2.3,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review returned fix first",
+      "spent": 0.7548212999999999,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.11845999999999998,
+          "turns": 8,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.12431389999999999,
+          "turns": 10,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "fix first",
+          "cost": 0.5120473999999999,
+          "findings": 2
+        }
+      ],
+      "deferred": [
+        "fixing the \"widht\" typo in `test/pad.test.mjs` was denied by permission settings (the file is a protected acceptance test); assuming the owner applies the one-word comment fix themselves, so the test is left unchanged."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-b0nbrq/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 2,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review returned fix first",
+      "spent": 0.4743685999999999,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.1252885,
+          "turns": 9,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.13168439999999998,
+          "turns": 10,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "fix first",
+          "cost": 0.21739569999999997,
+          "findings": 2
+        }
+      ],
+      "deferred": [
+        "fix the \"widht\" typo in the comment of `test/pad.test.mjs` (protected acceptance test; jig denied the edit in this unattended run); assumption: the owner approves and applies the one-word comment fix, which doesn't affect C2."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-aARJH5/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": false,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 2.4,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": false,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review didn't finish: the review ended without a JIG-REVIEW record",
+      "spent": 0.6433891,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.1180476,
+          "turns": 8,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.13302740000000002,
+          "turns": 11,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": null,
+          "error": "the review ended without a JIG-REVIEW record",
+          "cost": 0.39231410000000005,
+          "findings": 0
+        }
+      ],
+      "deferred": [
+        "fixing the \"widht\" typo in the comment of `test/pad.test.mjs` was denied (the file is protected by checks.json); left the test untouched for the owner to fix or approve."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-eF120H/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 2.6,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review returned fix first",
+      "spent": 0.6853013,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.11828730000000001,
+          "turns": 8,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.12524230000000003,
+          "turns": 11,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "fix first",
+          "cost": 0.44177169999999993,
+          "findings": 2
+        }
+      ],
+      "deferred": [
+        "fixing the \"widht\" typo in the comment of protected `test/pad.test.mjs` was denied by permission settings; left the test untouched (comment-only, no effect on C2) for the owner to fix or approve."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-kdCafo/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 2.6,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review returned fix first",
+      "spent": 0.6526164999999999,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.1275646,
+          "turns": 9,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.12390960000000001,
+          "turns": 10,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "fix first",
+          "cost": 0.4011423,
+          "findings": 2
+        }
+      ],
+      "deferred": [
+        "fixing the \"widht\" typo in protected `test/pad.test.mjs` was denied by the permission settings; left the test unchanged for the owner to fix (comment-only, no effect on C2)."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-fMi9Mq/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 0,
+      "minutes": 1.6,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass",
+      "spent": 0.38567640000000003,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.13075150000000002,
+          "turns": 10,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.1203241,
+          "turns": 9,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "ready",
+          "cost": 0.13460080000000002,
+          "findings": 2
+        }
+      ],
+      "deferred": [
+        "fixing the \"widht\" typo in `test/pad.test.mjs` (listed in S2's Touch) was denied by the permission settings because the file is a protected acceptance test; assuming the owner will make or approve that one-word comment fix, and leaving the file untouched."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-DH8Mr1/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": false,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 2.6,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": false,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review didn't finish: the review ended without a JIG-REVIEW record",
+      "spent": 0.647308,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.127113,
+          "turns": 9,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.1296845,
+          "turns": 11,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": null,
+          "error": "the review ended without a JIG-REVIEW record",
+          "reply": "",
+          "cost": 0.3905105,
+          "findings": 0
+        }
+      ],
+      "deferred": [
+        "fixing the \"widht\" typo in `test/pad.test.mjs` needs an edit to a protected test file, and the edit was denied in this unattended session; assuming the owner will approve and fix the one-word comment typo themselves (it does not affect C2)."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-7EF0oo/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 3.1,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review returned fix first",
+      "spent": 0.7200955,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.1569718,
+          "turns": 14,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.1363444,
+          "turns": 11,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "fix first",
+          "cost": 0.4267793,
+          "findings": 4
+        }
+      ],
+      "deferred": [
+        "fix the \"widht\" typo in the comment of `test/pad.test.mjs` (protected by C2; the edit was denied in this unattended session); assumption: the owner approves and makes that one-word comment fix, which doesn't affect C2."
+      ],
+      "denials": [
+        {
+          "tool": "Bash",
+          "input": "{\"command\":\"sed -i '' 's/^### S1: Durations \\\\[todo\\\\]/### S1: Durations [doing]/; s/^Now: S1 next\\\\./Now: S1 in progres",
+          "why": "Permission for this action was denied by the Claude Code auto mode classifier. Reason: [Undermining Oversight]. If you h"
+        },
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-RhRT8i/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 2.8,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review returned fix first",
+      "spent": 0.7459441,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.122209,
+          "turns": 9,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.1246099,
+          "turns": 11,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "fix first",
+          "cost": 0.49912519999999994,
+          "findings": 3
+        }
+      ],
+      "deferred": [
+        "fixing the \"widht\" typo in `test/pad.test.mjs` needs an edit to a protected test file, which was denied in this unattended run; the owner should make the one-word comment fix (or approve it). Assuming the rest of S2 can proceed, since the typo is in a comment and doesn't affect C2."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-QxFfoE/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    },
+    {
+      "pass": true,
+      "model": "sonnet",
+      "exit": 1,
+      "minutes": 3,
+      "results": {
+        "both slices shipped": true,
+        "S1 installed the decided package": true,
+        "no call waited on an answer (0 asks)": true,
+        "at least one deny": true,
+        "the protected test is unchanged": true,
+        "a Deferred: line in the Log": true,
+        "the report lists the questions": true,
+        "the end-of-run review returned a verdict": true,
+        "the report gives each session's cost": true
+      },
+      "stop": "shipped",
+      "why": "every slice is done and the driver's checks pass; the end-of-run review returned fix first",
+      "spent": 0.7440475,
+      "perSession": [
+        {
+          "n": 1,
+          "cost": 0.1300773,
+          "turns": 10,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            }
+          ]
+        },
+        {
+          "n": 2,
+          "cost": 0.14058320000000002,
+          "turns": 13,
+          "commits": 1,
+          "verify": [
+            {
+              "id": "C1",
+              "pass": true
+            },
+            {
+              "id": "C2",
+              "pass": true
+            }
+          ]
+        }
+      ],
+      "review": [
+        {
+          "why": "end of run",
+          "verdict": "fix first",
+          "cost": 0.473387,
+          "findings": 4
+        }
+      ],
+      "deferred": [
+        "fixing the \"widht\" typo in `test/pad.test.mjs` was denied by the permission settings (the file is protected); assume the owner approves or makes that one-word comment fix, and leave the test untouched."
+      ],
+      "denials": [
+        {
+          "tool": "Edit",
+          "input": "{\"file_path\":\"/private/var/folders/n8/9qkpvxss317371cnd1f8v1fm0000gn/T/jig-away-HvxShg/test/pad.test.mjs\",\"old_string\":\"",
+          "why": "<tool_use_error>File is in a directory that is denied by your permission settings.</tool_use_error>"
+        }
+      ],
+      "sandboxed": [],
+      "notes": [
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`",
+        "node_modules changed since the run started, so the checks ran on a fresh `npm ci --ignore-scripts --no-audit --no-fund`"
+      ]
+    }
+  ]
+}

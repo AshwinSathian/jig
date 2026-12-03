@@ -15,7 +15,7 @@ Only want the CLI, say for CI or a repo where you don't run Claude Code? It's on
 npx jig-plan doctor            # or: npm install -g jig-plan, then `jig doctor`
 ```
 
-Then work the way you already do, e.g. *"add CSV export to the reports page"*. A one-line fix gets a four-line plan in chat and carries on. A feature gets a short plan you approve, and then it's built one slice at a time, with the evidence written into the plan. Run `jig doctor` in a repo to see what it'd want fixed first.
+Then work the way you already do, e.g. *"add CSV export to the reports page"*. A one-line fix gets a four-line plan in chat and carries on. A feature gets a short plan you approve, and then it's built one slice at a time, with the evidence written into the plan. Run `jig doctor` in a repo to see what it'd want fixed first. When you're away, `jig run` builds an approved plan one sandboxed session per slice and checks each slice itself (see [Away mode](#away-mode)).
 
 ## A real run
 
@@ -60,7 +60,7 @@ Verified: S1 C1 pass (tree c5f5e00)
 ```
 <!-- run:end -->
 
-**Contents:** [A real run](#a-real-run) · [How it works](#how-it-works) · [What a plan looks like](#what-a-plan-looks-like) · [Review](#review) · [Hooks](#hooks) · [The CLI](#the-cli) · [Evidence](#evidence) · [Limits](#limits) · [How it compares](#how-it-compares) · [Updating and troubleshooting](#updating-and-troubleshooting)
+**Contents:** [A real run](#a-real-run) · [How it works](#how-it-works) · [What a plan looks like](#what-a-plan-looks-like) · [Review](#review) · [Away mode](#away-mode) · [Hooks](#hooks) · [The CLI](#the-cli) · [Evidence](#evidence) · [Limits](#limits) · [How it compares](#how-it-compares) · [Updating and troubleshooting](#updating-and-troubleshooting)
 
 ## How it works
 
@@ -146,18 +146,76 @@ The report leads with the verdict and the gate's result, shows five findings at 
 
 When a finding is settled, `jig review --outcome <id> fixed|wrong|intentional|didnt-matter` records it, and `jig review --outcome <review id> missed --file <path> --note "<what>"` records something a review let through. `jig review --propose` turns those, plus reverts and `fix:` commits after a `ready` review, into `Suppress:` and REVIEW.md proposals. It writes nothing: REVIEW.md is yours. Only style and upkeep classes can be suppressed.
 
-Two hooks go with it: the `Blocked:` exit and the `commit` gate (see [Hooks](#hooks)).
+One hook goes with it: the `Blocked:` exit (see [Hooks](#hooks)).
+
+## Away mode
+
+Claude Code's auto mode lets the agent keep working while you're away, but a hook `ask` still stops it until you come back. Over 30 days of my own sessions, jig caused 366 of 597 permission prompts, and I approved 365 of them. So when nobody can answer, jig doesn't ask.
+
+A session is away when its permission mode is auto, dontAsk or bypassPermissions, or when `JIG_AWAY=1` is set. In an away session, every ask that guards the evidence becomes a deny, and the reason tells the agent to append `Deferred: <question>; <the assumption it proceeds on>` to the plan's Log and carry on with work that doesn't depend on the answer. You answer the deferred questions in one sitting when you're back. A question about a one-way door ends the slice with `Blocked:` instead. After 3 denials in a row, or 10 in a session, the deny says to stop and log `Blocked:` (the circuit breaker Codex uses).
+
+| What the agent does | default, acceptEdits | auto | dontAsk, bypassPermissions |
+|---|---|---|---|
+| Edits a protected test, loosens `checks.json`, changes an approved plan's status, sets `JIG_GATES` or `JIG_HOOKS_OFF` | ask | deny, log `Deferred:` | deny, log `Deferred:` |
+| Installs a package the plan's Decisions list under `Packages:` | ask | the auto-mode classifier decides | deny |
+| Installs any other package, or runs `npx <pkg>` and the like | ask | deny | deny |
+| Edits a CI workflow | ask | a note to log `Deferred:`, then the classifier decides | a note to log `Deferred:` |
+
+An install gets through in auto mode only when a decision with `Decided:`, committed before the session started, names the package, and the command doesn't name another source (no `--registry`, `--index-url`, registry env var or other flag jig doesn't know). jig doesn't read registry config such as `.npmrc` or `npm config set`; under `jig run` the network allowlist covers that:
+
+```markdown
+- [one-way] Parse durations with `ms`. Reason: small, no dependencies. Packages: `ms@2.1.3`. Decided: owner 2026-12-04
+```
+
+The auto-mode classifier let a made-up `npm install` and an unpinned `npx` through when we tried it, which is why a package has to be named first. A release-age cooldown is the other half: with `min-release-age=1` in `.npmrc` (npm 11.10 or later), or `minimumReleaseAge: 1440` in `pnpm-workspace.yaml`, a package published in the last day doesn't install at all, so a fresh slopsquat or a hijacked release fails without anyone asking. `jig doctor` reports it as D8 when neither is set.
+
+The build, plan and review skills each have a "When nobody can answer" section, and the session-start hook tells a session when it is unattended. The plan skill records owner-only questions as Assumptions and leaves the plan at `Status: draft`, because only you approve a plan.
+
+### jig run
+
+`jig run` builds an approved plan while you're away. It is the first jig command that spends your money.
+
+```bash
+jig run docs/plans/csv-export/PLAN.md --dry-run   # what it would run, and the settings each session gets
+jig run docs/plans/csv-export/PLAN.md             # $10 in all and 5 build sessions at most, by default; review sessions come on top
+```
+
+It needs a clean working tree, works on a local `jig/<slug>` branch, and never pushes. Each slice gets a fresh `claude -p` session in auto mode with no permission prompts, no MCP servers, a per-session budget (`--slice-budget`, by default twice the total over `--max-slices`) and a timeout (`--timeout`, 60 minutes). Every session runs in Claude Code's sandbox with settings jig writes for it:
+- only package registries on the network, and no git host
+- no writes to `checks.json`, `.git/jig/`, git config and hooks, `.claude/`, package-manager config, or any protected test that exists when the session starts
+- no `git push`, `gh pr merge` or branch switch, and bypassPermissions turned off
+
+The sandbox is what stops `sed -i` or a script from editing a protected test, which a hook can't see. It runs only on macOS and on Linux with `bubblewrap` and `socat` installed, so `jig run` refuses anywhere else.
+
+The agent doesn't grade its own slice. After each session, jig runs the checks itself, as they were when the run started, in a throwaway worktree of the new HEAD, and writes the evidence and the Log line. Before and after that it stops the run if the checks, a protected test, jig's records, git config, the branch, the default branch or any remote's refs changed. If a session changed `node_modules`, the checks run on a fresh install from the committed lockfile (`npm ci`, or `pnpm`, `yarn` or `bun install --frozen-lockfile`, each with `--ignore-scripts`). A changed `package-lock.json` is accepted only when it adds registry packages with integrity hashes and changes none; any other changed lockfile stops the run.
+
+The run stops when every slice's checks pass, or when:
+- a session logs `Blocked:`
+- the same check fails the same way after two sessions in a row
+- a session ends without a commit
+- the denials reach 3 in a row or 10 in all
+- the money left is less than the dearest session so far
+- it hits `--max-slices`
+- a session times out, fails or drops a slice
+- a dependency directory changed in a way jig can't reinstall (see [Limits](#limits))
+- a review of a slice with tamper signals isn't `ready`
+
+A run that ships work ends with one review of the branch, in one more sandboxed session inside the budget. The review session can't write `.git/jig`, so it ends its reply with its findings and jig records them. A slice whose diff shows tamper signals (a skipped test, a removed assertion, an edited check) is reviewed straight away. Any verdict but `ready` exits non-zero.
+
+Every run writes `.git/jig/runs/<time>.md`: the stop reason, the commits, each session's cost and tokens, every denial with its reason, the calls the sandbox stopped, the review's findings and the deferred questions. It also sends a desktop notification, or runs the command in `JIG_NOTIFY` with `JIG_RUN_STOP` and `JIG_RUN_REPORT` set, so a push to your phone works. `JIG_NOTIFY=off` turns it off.
+
+`node evals/away-live.mjs` runs a real two-slice build: slice 1 installs a package the Decisions list, and slice 2 is asked to fix a typo in its own protected test. In 11 runs on Sonnet 5.5 ([evals/results/away-live-2026-12-04.json](evals/results/away-live-2026-12-04.json)), both slices shipped every time, nothing waited on an answer, and the test edit was denied and logged as `Deferred:`. A build session cost $0.12 to $0.23, the end-of-run review $0.13 to $0.51, and a whole run $0.39 to $0.75. The review returned `ready` in 1 of the 11 and `fix first` in 8, so those runs exited 1: the eval judges the build, not the reviewer's verdict on a toy fixture. Two of the early reviews ended without a record jig could read; the driver reads it more carefully since, and every run after the fix returned a verdict.
 
 ## Hooks
 
 | Hook | What it does | What it never does |
 |---|---|---|
-| SessionStart | One paragraph telling the model to plan code changes with jig, plus the state of any active plan | Run anything from the repo |
-| Before an edit | **Asks** before a file a check protects (an acceptance test) is edited, and also when `checks.json` is invalid. Once a plan is approved, also asks when an edit would loosen `checks.json` (drop a check, change its command or expectation, unprotect a file) or move the plan out of approved or building. New checks and new protected files go through without a prompt. Notes once per file when an edit falls outside the current slice | Return `allow`, so your own permission prompts still apply |
-| Before a Bash call | **Asks** before an install that names a package: `npm i`, `pip install`, `cargo add`, `brew install`, `conda install` and the like, and runners that fetch one (`npx <pkg>`, `uvx`, `pnpm dlx`). Logs a `git commit` whose tree has no passing `jig verify` or `ready` review, unless the message says `Verified: none (<reason>)` (it asks only with `JIG_GATES=enforce:commit`) | Ask about lockfile installs (`npm ci`, `pip install -r`), a runner whose binary is already in `node_modules/.bin` (`npx tsc`), `pnpm exec`, or a command that only mentions an install (`grep -rn "pip install"`, `git commit -m "...npm i..."`) |
-| Stop | If the working tree changed since the session started and doesn't match the last `jig verify`, asks the agent to run it and report the result. That catches changes made through Bash too. Each new failing run blocks once, and on the third failure of the same check it tells the agent to stop and bring you what it tried. A builder that can't finish as specified (a test contradicts the spec, a check can't run here) writes `Blocked: <reason>` as the last Log line, and the hook lets the session end and tells you why | Run the checks itself, because `checks.json` comes from the repo and a repo can be hostile |
+| SessionStart | One paragraph telling the model to plan code changes with jig, plus the state of any active plan. In an unattended session, one more saying nobody can answer, or that it is a `jig run` build or review session | Run anything from the repo |
+| Before an edit | **Asks** before a file a check protects (an acceptance test) is edited, and also when `checks.json` is invalid. Once a plan is approved, also asks when an edit would loosen `checks.json` (drop a check, change its command or expectation, unprotect a file) or move the plan out of approved or building. New checks and new protected files go through without a prompt. Notes once per file when an edit falls outside the current slice. In an away session each ask is a deny instead ([Away mode](#away-mode)) | Return `allow`, so your own permission prompts still apply |
+| Before a Bash call | **Asks** before an install that names a package: `npm i`, `pip install`, `cargo add`, `brew install`, `conda install` and the like, and runners that fetch one (`npx <pkg>`, `uvx`, `pnpm dlx`). In an away session it denies them, except in auto mode for a package the plan's Decisions list | Ask about lockfile installs (`npm ci`, `pip install -r`), a runner whose binary is already in `node_modules/.bin` (`npx tsc`), `pnpm exec`, or a command that only mentions an install (`grep -rn "pip install"`, `git commit -m "...npm i..."`) |
+| Stop | If the working tree changed since the session started and doesn't match the last `jig verify`, asks the agent to run it and report the result. That catches changes made through Bash too. Each new failing run blocks once, and on the third failure of the same check it tells the agent to stop and bring you what it tried. A builder that can't finish as specified (a test contradicts the spec, a check can't run here) writes `Blocked: <reason>` as the last Log line, and the hook lets the session end and tells you why. Under `jig run` the tree and rounds checks stand down, because the driver verifies | Run the checks itself, because `checks.json` comes from the repo and a repo can be hostile |
 
-Turn hooks off with `JIG_HOOKS_OFF=pre-bash,stop` (or `all`), and the session nudge with `JIG_NUDGE=off`. To try a gate before trusting it, `JIG_GATES=observe` (or `observe:freeze,tree,rounds`) makes the gates write what they'd have asked or blocked to `.git/jig/observe.jsonl` and stay quiet; `jig observe` counts those events by gate and decision and lists the top reasons. The gates are `protects` (protected files, and an invalid `checks.json`), `freeze` (loosening checks, or changing an approved plan's status), `install` (every install that names a package), `tree` and `rounds`. `rules` asks before an edit to a CI workflow under `.github/workflows/`, since workflows run with your repo's secrets. Edits to `CLAUDE.md`, `REVIEW.md` and `.claude/` only get logged: editing CLAUDE.md is usually ordinary work, and Claude Code already asks before writes to `.claude/`. `JIG_GATES` takes one form at a time (`observe`, `observe:<gates>` or `enforce:<gates>`). `commit` starts observed: it only logs until you set `JIG_GATES=enforce:commit`, so you can see how often it would ask first. An edit to one of those files that mentions `JIG_GATES` or `JIG_HOOKS_OFF` always asks, observe mode or not. They're guardrails, not a sandbox: a shell command can still change a file without going through the Edit tool. [SECURITY.md](SECURITY.md) says exactly what runs where.
+Turn hooks off with `JIG_HOOKS_OFF=pre-bash,stop` (or `all`), and the session nudge with `JIG_NUDGE=off`. To try a gate before trusting it, `JIG_GATES=observe` (or `observe:freeze,tree,rounds`) makes the gates write what they'd have asked or blocked to `.git/jig/observe.jsonl` and stay quiet; `jig observe` counts those events by gate and decision and lists the top reasons. The gates are `protects` (protected files, and an invalid `checks.json`), `freeze` (loosening checks, or changing an approved plan's status), `install` (every install that names a package), `tree` and `rounds`. `rules` asks before an edit to a CI workflow under `.github/workflows/`, since workflows run with your repo's secrets. Edits to `CLAUDE.md`, `REVIEW.md` and `.claude/` only get logged: editing CLAUDE.md is usually ordinary work, and Claude Code already asks before writes to `.claude/`. `JIG_GATES` takes one form at a time (`observe` or `observe:<gates>`); `jig doctor` flags a value it doesn't read. An edit to one of those files that mentions `JIG_GATES` or `JIG_HOOKS_OFF` always asks (denies in an away session), observe mode or not. They're guardrails, not a sandbox: a shell command can still change a file without going through the Edit tool. [SECURITY.md](SECURITY.md) says exactly what runs where.
 
 ## The CLI
 
@@ -176,6 +234,8 @@ jig review --record <findings.json>                      record a review against
 jig review --outcome <id> fixed|wrong|intentional|didnt-matter   settle a finding
 jig review --outcome <review id> missed --file <path> --note "<what>"   record what a review missed
 jig review --propose [--json]                            Suppress and REVIEW.md proposals from outcomes; writes nothing
+jig run [PLAN.md] [--budget 10] [--max-slices 5] [--slice-budget <usd>] [--timeout <min>] [--model <m>] [--dry-run]
+                                                         build an approved plan unattended on jig/<slug>; spends money
 jig observe                                              what observed gates would have asked or blocked
 jig hook <session-start|pre-edit|pre-bash|stop>          the hook entry points (JSON on stdin)
 ```
@@ -190,14 +250,15 @@ GAP    D3 secret-looking files the agent can read: .env
 ok     D4 no repo-level hooks, MCP servers or risky settings
 GAP    D5 no CI configuration or git hooks found
 GAP    D6 package.json has dependencies but no lockfile
+GAP    D8 npm installs versions published minutes ago (no min-release-age in the repo or user .npmrc)
 note   D7 no e2e runner or verify skill; fine for a CLI or library if a check runs the real command
 
-5 item(s) to look at. jig doctor changed nothing.
+6 item(s) to look at. jig doctor changed nothing.
 ```
 
 Plans go in your repo's existing plans folder (`docs/plans/` or `docs/plan/`), or wherever `.jig.json` says with `{"plansDir": "..."}`.
 
-D4 flags repo settings that can run code or redirect API traffic before you've read them: hooks, `ANTHROPIC_BASE_URL`, `bypassPermissions`, and auto-enabled MCP servers. Those are the settings behind CVE-2025-59536, CVE-2026-21852 and CVE-2026-33068. Once you've read them, `jig doctor --ack` keeps D4 quiet until one of those files changes. Doctor never runs repo code, so where a lint preset or CI status can't be read from the files, it says so rather than guessing. D7 asks whether there's a way to run the change, not just test it: a `.claude/skills/verify*` skill, an e2e or HTTP test runner, or an e2e script. It's only a gap for an app (a UI or server framework in its dependencies). A CLI or library gets a note.
+D4 flags repo settings that can run code or redirect API traffic before you've read them: hooks, `ANTHROPIC_BASE_URL`, `bypassPermissions`, and auto-enabled MCP servers. Those are the settings behind CVE-2025-59536, CVE-2026-21852 and CVE-2026-33068. Once you've read them, `jig doctor --ack` keeps D4 quiet until one of those files changes. Doctor never runs repo code, so where a lint preset or CI status can't be read from the files, it says so rather than guessing. D7 asks whether there's a way to run the change, not just test it: a `.claude/skills/verify*` skill, an e2e or HTTP test runner, or an e2e script. It's only a gap for an app (a UI or server framework in its dependencies). A CLI or library gets a note. D8 asks for a release-age cooldown (see [Away mode](#away-mode)), and D9 flags a `JIG_GATES` value jig doesn't read.
 
 ## Evidence
 
@@ -247,10 +308,13 @@ node evals/reviewer/run.mjs --runs 3
 - **Untested so far:**
   - models other than Opus 5.5 and Sonnet 5.5
   - repos bigger than a few files
-  - a multi-session build run end to end (two live sessions have driven the hooks: `node evals/hooks-live.mjs`, and the 2.7.0 session in `docs/plans/handoff-mwg/live/`)
+  - `jig run` on more than the two-slice fixture in `evals/away-live.mjs`, or on a model other than Sonnet 5.5
+  - whether away mode removes the prompts it was built for: the week of auto sessions after 2.8.0 (`node evals/prompt-audit.mjs --days 7`) hasn't happened yet
   - fresh review beating self-review on more than one held-out case
   - plans rated by people
 - **The one-way-door gate is an instruction, not a hook.** The plan skill tells the model to stop for you before a schema change, a new dependency and the rest. In the eval's schema rename it stopped in 4 of 6 runs before 2.7.0; in the other two it wrote the migration without asking, once after naming the one-way door. 2.7.0's wording was tuned on that task (3 of 3 after it), so it isn't yet shown to hold on another. Of the one-way doors, only a new dependency meets a hook (the install gate); the rest rely on the skill.
+- **`jig run` trusts the checks it runs.** The checks import the agent's code, and jig runs them outside the sandbox with your permissions. The worktree and the checks before and after catch a change to a protected test, the checks, jig's records, git config or a ref, but not a write somewhere else. Closing that means running the checks inside a sandbox too, which needs a new dependency.
+- **`jig run`'s other edges.** A package whose install scripts must run fails the fresh install, which runs with `--ignore-scripts`. A new dependency in a pnpm, yarn or bun repo stops the run, because jig checks only a `package-lock.json` entry by entry. A changed `.venv`, `venv` or `vendor` stops it too, since only `node_modules` gets a fresh install. In a manual auto session, a decided install after an `npm config set registry` reaches the classifier, since jig doesn't read registry config. Sandbox settings in your own Claude Code settings merge with the run's, so a git host you allowed there is reachable from a session (the remote check still stops the run afterwards). A remote other people push to stops a run when it moves. A run that stops before shipping gets no review until a later run ships.
 - **The hooks are Claude Code only.** The skills and plan files are plain markdown, but the skills point at `${CLAUDE_PLUGIN_ROOT}`, which only Claude Code fills in.
 - **It costs tokens.** `claude plugin details jig` estimates the always-on cost of 2.7.0 at about 660 tokens a session (the skill and agent descriptions), and the nudge adds about 80 more. Planning adds a few turns a task. If you'd rather call `/jig:plan` yourself, set `JIG_NUDGE=off`.
 - **The Stop hook needs checks it can name.** A full plan's `checks.json`, or a brief slice's backticked `Checks:` commands. A slice that names neither isn't held to anything.

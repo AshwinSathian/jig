@@ -125,6 +125,12 @@ Reviewed: <verdict>, <n> findings (tree <short>)
 
 The owner's attention is the audit budget, so the top five carry the report. `ready` with no findings is a normal result.
 
+## When nobody can answer
+
+In an unattended session (jig's session context says so), defer instead of asking. Someone else's commits aren't run: review them read-only, skip step 2's runs and say so under Not checked. A `rethink` ends with a `Blocked:` line in the plan's Log, except under `jig run`.
+
+Under `jig run` (`JIG_RUN=1`) the sandbox can't write `.git/jig`, so don't run `jig review --record`. End your reply with step 7's findings JSON between a line `JIG-REVIEW-BEGIN` and a line `JIG-REVIEW-END`, and the driver records it. Change no file and commit nothing.
+
 ## Replies, rounds and outcomes
 
 - **The builder answers a finding only with evidence:** a run, or a file:line. A prose rebuttal goes to the owner, never back to the reviewer, because models flip correct answers when asked whether they're sure.

@@ -23,7 +23,7 @@ Then check the request for ambiguity as a separate step, before planning. Models
 - **Changes the plan, and the repo can answer it:** look it up in step 2 instead of asking.
 - **Doesn't change the plan:** make the call and record it under Assumptions.
 
-Ask everything in the first group together, in one AskUserQuestion call when it's available, with your recommended answer first. If nothing is in that group, don't ask. If the owner said to proceed without questions, record the first group as assumptions too, except anything destructive or irreversible, which still needs a yes.
+Ask everything in the first group together, in one AskUserQuestion call when it's available, with your recommended answer first. If nothing is in that group, don't ask. If the owner said to proceed without questions, record the first group as assumptions too, except anything destructive or irreversible, which still needs a yes. In an unattended session, see "When nobody can answer" below.
 
 ## 2. Survey
 
@@ -100,6 +100,10 @@ Tell the owner, briefly:
 - the plan path
 
 If they asked for the work and not only the plan, continue with the build skill on the first slice.
+
+## When nobody can answer
+
+jig's session context says when a session is unattended. Then record the first group of step 1 as Assumptions, leave the plan at `Status: draft` whatever step 6 would decide, and say so in the Log and in your reply. Only the owner approves a plan, and `jig run` never builds a draft.
 
 ## Changing an approved plan
 
