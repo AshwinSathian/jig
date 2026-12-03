@@ -35,7 +35,7 @@
     "node": ">=20"
   },
   "scripts": {
-    "test": "node --test test/*.test.mjs"
+    "test": "node --test --test-timeout=120000 test/*.test.mjs"
   },
   "license": "MIT",
   "author": "Ashwin Sathian (https://ashwinsathian.com/)",

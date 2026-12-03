@@ -31,6 +31,9 @@ jobs:
         run: |
           v="$(node -p 'require("./package.json").version')"
           if npm view "jig-plan@$v" version >/dev/null 2>&1; then echo "jig-plan@$v is already published"; echo "skip=true" >> "$GITHUB_OUTPUT"; fi
+      # jig run's tests need Claude Code's sandbox, which on Linux needs these.
+      - if: steps.check.outputs.skip != 'true'
+        run: sudo apt-get update -q && sudo apt-get install -y bubblewrap socat
       - if: steps.check.outputs.skip != 'true'
         run: git config --global user.email ci@example.com && git config --global user.name ci && npm test
       - if: steps.check.outputs.skip != 'true'
