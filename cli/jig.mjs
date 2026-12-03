@@ -24,6 +24,11 @@ Usage:
   jig review [--base <ref> | --pr <n>] [--json] [--blind] [--record <findings.json>] [--outcome <id> <outcome>] [--propose]
                                          The brief a review starts from: base, tree, triggers, REVIEW.md
                                          entries from the base, and the last evidence and review records
+  jig run [PLAN.md] [--budget 10] [--max-slices 5] [--slice-budget <usd>] [--timeout <min>] [--model <m>] [--dry-run]
+                                         Build an approved plan unattended: one headless claude session per
+                                         slice on jig/<slug>, checked by jig after each; stops when it ships,
+                                         blocks, stalls or hits a cap, then writes .git/jig/runs/<time>.md.
+                                         Spends money: --budget is the total cap in USD
   jig observe                            What observed gates would have asked or blocked (.git/jig/observe.jsonl)
   jig hook <session-start|pre-edit|pre-bash|stop>   Hook entry points (read JSON on stdin)
 
@@ -51,13 +56,13 @@ function expand(p, depth = 0) {
   return readdirSync(p).flatMap((n) => (n === 'node_modules' || n.startsWith('.') ? [] : n === 'PLAN.md' ? [join(p, n)] : statSync(join(p, n)).isDirectory() ? expand(join(p, n), depth + 1) : []));
 }
 
-const BOOL = new Set(['json', 'fast', 'record', 'help', 'no-paths', 'ack', 'blind', 'propose']);
+const BOOL = new Set(['json', 'fast', 'record', 'help', 'no-paths', 'ack', 'blind', 'propose', 'dry-run']);
 // The flags each command reads; anything else is a typo the user should hear about.
 const FLAGS = {
   new: ['tier', 'title', 'dir'], lint: ['json', 'no-paths'], status: [], verify: ['plan', 'slice', 'fast', 'check', 'record'],
-  doctor: ['json', 'ack'], review: ['base', 'pr', 'json', 'blind', 'record', 'outcome', 'propose', 'file', 'note'], observe: [], hook: [],
+  doctor: ['json', 'ack'], run: ['plan', 'budget', 'max-slices', 'slice-budget', 'timeout', 'model', 'dry-run'], review: ['base', 'pr', 'json', 'blind', 'record', 'outcome', 'propose', 'file', 'note'], observe: [], hook: [],
 };
-const VALUED = { new: ['tier', 'title', 'dir'], verify: ['plan', 'slice', 'check'], review: ['base', 'pr', 'outcome', 'file', 'note'] };
+const VALUED = { run: ['plan', 'budget', 'max-slices', 'slice-budget', 'timeout', 'model'], new: ['tier', 'title', 'dir'], verify: ['plan', 'slice', 'check'], review: ['base', 'pr', 'outcome', 'file', 'note'] };
 
 async function main() {
   const [cmd, ...rest] = process.argv.slice(2);
@@ -71,7 +76,7 @@ async function main() {
     if (bad.length) { console.error(`jig ${cmd}: unknown flag --${bad[0]} (accepts: ${FLAGS[cmd].map((f) => `--${f}`).join(' ') || 'no flags'})`); return 2; }
     const empty = (VALUED[cmd] ?? []).find((k) => flags[k] === true || flags[k] === 'true' && !BOOL.has(k));
     if (empty && !(cmd === 'review' && empty === 'outcome')) { console.error(`jig ${cmd}: --${empty} needs a value`); return 2; }
-    if (!inGit && ['review', 'observe'].includes(cmd)) { console.error(`jig ${cmd}: not a git repository (run it inside one)`); return 2; }
+    if (!inGit && ['review', 'observe', 'run'].includes(cmd)) { console.error(`jig ${cmd}: not a git repository (run it inside one)`); return 2; }
   }
 
   switch (cmd) {
@@ -140,6 +145,26 @@ async function main() {
       console.log(`${res.results.length - failed}/${res.results.length} passed${flags.record === 'true' ? ' · recorded in the plan Log' : ''}`);
       if (flags.record === 'true') console.log(`\nFor the slice commit:\n${trailer(res.results, slice, res.tree)}`);
       return failed ? 1 : 0;
+    }
+
+    case 'run': {
+      const arg = flags.plan ?? pos[0];
+      let planPath = arg ? (isAbsolute(arg) ? arg : join(cwd, arg)) : null;
+      if (planPath && statSync(planPath, { throwIfNoEntry: false })?.isDirectory()) planPath = join(planPath, 'PLAN.md');
+      if (!planPath) {
+        // The one active plan; with none, the one plan there is, so the
+        // refusal can say why it won't build it.
+        const active = activePlans(root).map((x) => x.path);
+        const pick = active.length ? active : findPlans(root);
+        if (pick.length !== 1) { console.error(`jig run: ${active.length} active plans; name one: jig run <path to PLAN.md>`); return 2; }
+        planPath = pick[0];
+      }
+      if (!existsSync(planPath)) { console.error(`jig run: no plan at ${relative(cwd, planPath)}`); return 2; }
+      const num = (k) => (flags[k] === undefined ? undefined : Number(flags[k]));
+      const opts = { budget: num('budget'), maxSlices: num('max-slices'), sliceBudget: num('slice-budget'), timeoutMin: num('timeout'), model: flags.model, dryRun: flags['dry-run'] === 'true' };
+      for (const k of Object.keys(opts)) if (opts[k] === undefined) delete opts[k];
+      const { runPlan } = await import('./lib/run.mjs');
+      return runPlan(root, planPath, opts);
     }
 
     case 'doctor': {
