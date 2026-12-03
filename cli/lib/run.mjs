@@ -155,7 +155,30 @@ export function sessionSettings(root, checksPath, frozen) {
 // executes them: git's config and hooks, and the project's Claude settings.
 function trustedPaths(root) {
   const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])?.trim() || join(root, '.git');
-  return [join(common, 'config'), join(common, 'hooks'), join(root, '.claude')];
+  return [join(common, 'config'), join(common, 'hooks'), join(root, '.claude'), ...PM_CONFIG.map((f) => join(root, f))];
+}
+// Package-manager config the driver's reinstall would obey: each can run
+// code (yarnPath, a pnpmfile, npm's git or script-shell) or redirect where
+// packages come from.
+const PM_CONFIG = ['.npmrc', '.yarnrc', '.yarnrc.yml', '.yarn/releases', '.yarn/plugins', '.pnpmfile.cjs', 'bunfig.toml'];
+
+// Why an npm lockfile at HEAD can't be installed by the driver, or null:
+// every package the run started with must be unchanged, and a new one must
+// come from the npm registry with an integrity hash (no link, file, git or
+// other tarball), so a lockfile can't swap in a doctored test runner.
+export function npmLockProblem(startText, headText) {
+  let a; let b;
+  try { a = startText ? JSON.parse(startText) : { packages: {} }; b = JSON.parse(headText); } catch (e) { return `the lockfile doesn't parse (${e.message})`; }
+  if (!b.packages) return 'the lockfile has no "packages" (lockfileVersion 1); jig run reinstalls only v2 and v3';
+  const same = (x, y) => ['version', 'resolved', 'integrity', 'link'].every((k) => x?.[k] === y?.[k]);
+  for (const [k, v] of Object.entries(b.packages)) {
+    if (k === '' || v.inBundle) continue;
+    const old = a.packages?.[k];
+    if (old) { if (!same(old, v)) return `${k} changed in the lockfile since the run started`; continue; }
+    if (v.link) return `${k} is a new linked package`;
+    if (!/^https:\/\/registry\.(npmjs\.org|yarnpkg\.com)\//.test(v.resolved ?? '') || !v.integrity) return `${k} is new and doesn't come from the npm registry with an integrity hash (${v.resolved ?? 'no resolved'})`;
+  }
+  return null;
 }
 
 // A fingerprint of those paths and of jig's own records, so a change made
@@ -173,7 +196,7 @@ const stateDiff = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter((k) 
 // The given checks, run on a throwaway worktree of HEAD: the committed work,
 // not whatever the session left uncommitted, and away from the files the
 // driver compares afterwards.
-function worktreeVerify(root, checks, depsAtStart) {
+function worktreeVerify(root, checks, depsAtStart, locks) {
   const dir = mkdtempSync(join(tmpdir(), 'jig-verify-'));
   try {
     const head = headSha(root, { short: false });
@@ -187,6 +210,14 @@ function worktreeVerify(root, checks, depsAtStart) {
       if (now.get(d) === depsAtStart.get(d)) { symlinkSync(join(root, d), join(dir, d)); continue; }
       const inst = d === 'node_modules' && INSTALL.find(([lock]) => existsSync(join(dir, lock)));
       if (!inst) return { error: `${d} changed since the run started and jig run can only reinstall node_modules from a lockfile; ${d === 'node_modules' ? 'commit a lockfile' : 'the checks would run on what the session left there'}`, deps: true };
+      // The lockfile is the agent's too: npm's is checked entry by entry,
+      // and any other that changed stops the run.
+      const lock = readFileSync(join(dir, inst[0]), 'utf8');
+      const was = locks.get(inst[0]) ?? null;
+      if (lock !== was) {
+        const why = inst[0].endsWith('.json') ? npmLockProblem(was, lock) : `${inst[0]} changed since the run started, and jig run checks only npm lockfiles entry by entry`;
+        if (why) return { error: `node_modules changed since the run started and can't be reinstalled: ${why}`, deps: true };
+      }
       const r = spawnSync(inst[1], { cwd: dir, shell: true, encoding: 'utf8', timeout: 600_000, env: { ...process.env, YARN_ENABLE_SCRIPTS: '0' } });
       if (r.status !== 0) return { error: `${d} changed since the run started, and \`${inst[1]}\` from the committed ${inst[0]} failed: ${(r.stderr || r.stdout || r.error?.message || '').trim().split('\n').pop()}`, deps: true };
       notes.push(`${d} changed since the run started, so the checks ran on a fresh \`${inst[1]}\``);
@@ -225,11 +256,11 @@ function defaultBranch(root) {
 // ships when every slice not dropped before the run is done and those checks
 // all pass: a slice the agent drops itself doesn't count as finished (the
 // run stops on that), so its checks can't be skipped that way.
-function driverVerify(root, planPath, wanted, current, checks, depsAtStart) {
+function driverVerify(root, planPath, wanted, current, checks, depsAtStart, locks) {
   if (!checks.length) return { error: `${relative(root, planPath)} has no checks for jig run to verify`, results: [], raw: [], shipped: false };
   const done = new Set(readPlan(planPath).slices.filter((s) => s.state === 'done').map((s) => s.id));
   const chosen = checks.filter((c) => done.has(c.slice) || c.slice === current);
-  const res = chosen.length ? worktreeVerify(root, chosen, depsAtStart) : { results: [] };
+  const res = chosen.length ? worktreeVerify(root, chosen, depsAtStart, locks) : { results: [] };
   if (res.error) return { error: res.error, deps: res.deps, results: [], raw: [], shipped: false };
   const results = res.results.map(({ id, pass, why }) => ({ id, pass, ...(pass ? {} : { why }) }));
   const finished = wanted.length > 0 && wanted.every((id) => done.has(id));
@@ -405,15 +436,17 @@ export async function runPlan(root, planPath, opts = {}) {
     // Frozen before the first verify too: the checks run code from the
     // branch, which on a reused jig/<slug> an earlier run wrote.
     frozen = protectedFiles(root, checks);
+    // Baselines before any check code runs: the first verify runs it too.
+    let trust = trustedState(root);
     const depsAtStart = depsState(root);
-    let state = driverVerify(root, planPath, wanted, null, checks, depsAtStart);
+    const locksAtStart = new Map(INSTALL.map(([lock]) => [lock, git(root, ['show', `HEAD:${lock}`])]));
+    let state = driverVerify(root, planPath, wanted, null, checks, depsAtStart, locksAtStart);
     let prevFails = null;
     const stop = (s, why) => { report.stop = s; report.why = why; };
     // What a session, or the agent's code that a check runs, can't change:
     // the checks (on disk and committed), each frozen protected file, the
     // branch, the default branch and every remote. Run after the session and
     // again after the driver's verify.
-    let trust = trustedState(root);
     const guard = (when, verified = null) => {
       // First: before any git call below could run what a changed config names.
       const odd = stateDiff(trust, trustedState(root));
@@ -498,7 +531,7 @@ export async function runPlan(root, planPath, opts = {}) {
       const now = new Map(readPlan(planPath).slices.map((x) => [x.id, x.state]));
       const lost = wanted.filter((id) => !now.has(id) || now.get(id) === 'dropped');
       if (lost.length) { stop('plan-changed', `session ${i + 1} dropped or removed ${lost.join(', ')}; only the owner drops a slice`); break; }
-      state = driverVerify(root, planPath, wanted, working, checks, depsAtStart);
+      state = driverVerify(root, planPath, wanted, working, checks, depsAtStart, locksAtStart);
       report.notes.push(...state.notes ?? []);
       entry.verify = state.results;
       const after2 = guard(`while the driver ran the checks after session ${i + 1}`, state.head);

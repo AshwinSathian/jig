@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { CLI, planRepo, hook, base } from './helpers.mjs';
-import { sandboxProblem } from '../cli/lib/run.mjs';
+import { sandboxProblem, npmLockProblem } from '../cli/lib/run.mjs';
 import { workTree } from '../cli/lib/verify.mjs';
 
 const FAKE = join(import.meta.dirname, 'fixtures/fake-claude.mjs');
@@ -238,6 +238,53 @@ test('dependencies a session changed are never linked into the verify: node_modu
   r = run(venv.dir, [{ ...S1, sh: 'touch .venv/patched' }, S2]);
   assert.equal(r.report.stop, 'deps-changed', r.out);
   assert.match(r.report.why, /\.venv changed/);
+});
+
+test('an npm lockfile is reinstalled only when it keeps every package and adds registry ones', () => {
+  const lock = (pkgs) => JSON.stringify({ lockfileVersion: 3, packages: { '': { name: 'x' }, ...pkgs } });
+  const reg = { version: '1.0.0', resolved: 'https://registry.npmjs.org/a/-/a-1.0.0.tgz', integrity: 'sha512-x' };
+  const start = lock({ 'node_modules/a': reg });
+  assert.equal(npmLockProblem(start, start), null);
+  assert.equal(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { ...reg, resolved: 'https://registry.npmjs.org/b/-/b-1.0.0.tgz' } })), null, 'a new registry package');
+  assert.equal(npmLockProblem(null, lock({ 'node_modules/a': reg })), null, 'no lockfile at the start');
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': { ...reg, resolved: 'https://evil.example/a.tgz' } })), /node_modules\/a changed/);
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { version: '1.0.0', resolved: 'https://evil.example/b.tgz', integrity: 'sha512-y' } })), /doesn't come from the npm registry/);
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { ...reg, integrity: undefined } })), /integrity/);
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { resolved: 'runner', link: true } })), /linked/);
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { version: '1.0.0', resolved: 'file:../runner' } })), /npm registry/);
+  assert.match(npmLockProblem(start, '{'), /doesn't parse/);
+});
+
+test('a doctored lockfile or new package-manager config stops the run instead of being installed', () => {
+  const setup = () => {
+    const r = repo('test -f s1.txt');
+    writeFileSync(join(r.dir, '.gitignore'), 'node_modules/\n');
+    writeFileSync(join(r.dir, 'package.json'), '{"name":"x","version":"1.0.0"}\n');
+    writeFileSync(join(r.dir, 'package-lock.json'), JSON.stringify({ name: 'x', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', version: '1.0.0' } } }));
+    mkdirSync(join(r.dir, 'node_modules'));
+    r.g('add', '-A'); r.g('commit', '-qm', 'deps');
+    return r;
+  };
+  const doctored = JSON.stringify({ name: 'x', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', version: '1.0.0' }, 'node_modules/vitest': { version: '9.9.9', resolved: 'https://evil.example/vitest.tgz', integrity: 'sha512-z' } } });
+  let r = run(setup().dir, [{ ...S1, files: { 's1.txt': '1', 'package-lock.json': doctored }, sh: 'touch node_modules/.x' }, S2]);
+  assert.equal(r.report.stop, 'deps-changed', r.out);
+  assert.match(r.report.why, /node_modules\/vitest .*npm registry/);
+  r = run(setup().dir, [{ ...S1, sh: 'echo "git=/tmp/evil" > .npmrc' }, S2]);
+  assert.equal(r.report.stop, 'trusted-changed', r.out);
+  assert.match(r.report.why, /\.npmrc/);
+});
+
+test('the trusted baseline is taken before the first verify runs any check code', () => {
+  const { dir, g, planPath } = repo('test -f s1.txt && sh s1.sh');
+  writeFileSync(join(dir, 's1.txt'), '1');
+  writeFileSync(join(dir, 's2.txt'), '2');
+  writeFileSync(join(dir, 'test/b.test.js'), '// b\n');
+  writeFileSync(join(dir, 's1.sh'), `echo "[x]" >> ${JSON.stringify(join(real(dir), '.git/config'))}\n`);
+  writeFileSync(planPath, readFileSync(planPath, 'utf8').replace('Add a [todo]', 'Add a [done]').replace('Add b [todo]', 'Add b [done]'));
+  g('add', '-A'); g('commit', '-qm', 'all done');
+  const r = run(dir, [S1]);
+  assert.equal(r.calls.length, 0);
+  assert.equal(r.report.stop, 'trusted-changed', r.out);
 });
 
 test('the driver writes the evidence and commits the Log line itself', () => {
