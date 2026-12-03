@@ -59,7 +59,7 @@
       "id": "C5",
       "slice": "S4",
       "kind": "acceptance",
-      "cmd": "! grep -rniE 'commit gate|commitGate|enforce:commit' cli skills README.md SECURITY.md && node --test test/hooks.test.mjs test/blocked.test.mjs",
+      "cmd": "! grep -rniE 'commit`? gate|commitGate|enforce:commit' cli skills README.md SECURITY.md && node --test test/hooks.test.mjs test/blocked.test.mjs",
       "expect": {
         "exit": 0
       },

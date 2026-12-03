@@ -12,7 +12,7 @@ import { Buffer } from 'node:buffer';
 import { repoRoot, stateDir, headSha, git } from './git.mjs';
 import { activePlans, doingSlice, sliceTouch, statusSummary, plansDir } from './status.mjs';
 import { loadChecks, planChecks, briefChecks, validateChecks, snapshot, loosened, applyEdit } from './checks.mjs';
-import { evidence, workTree, readJsonl } from './verify.mjs';
+import { evidence, workTree } from './verify.mjs';
 import { parsePlan, logEntries, section } from './plan.mjs';
 import { today } from './scaffold.mjs';
 
@@ -625,78 +625,6 @@ export function shellSegments(cmd, { bodies = true } = {}) {
   return out.map((s) => s.trim()).filter(Boolean);
 }
 
-// A real `git commit` segment: allowing a subshell, sudo/env/command/time/
-// nice/exec, env assignments, a path to git, and git's own options before the
-// subcommand; `sh -c "..."` is looked into. A dry run isn't a commit.
-// Misses: aliases, functions, scripts and `eval`.
-const PREFIX = String.raw`(?:[({]\s*)*(?:(?:sudo|env|command|time|nice|exec)\s+(?:-\S+\s+)*|\w+=\S*\s+)*`;
-const GITOPT = String.raw`(?:-[cC]\s+(?:"[^"]*"|'[^']*'|\S+)|--(?:git-dir|work-tree|namespace)(?:=\S+|\s+\S+)|--[\w-]+(?:=\S+)?)`;
-const COMMIT = new RegExp(String.raw`^${PREFIX}(?:\S*/)?\\?git(?:\s+${GITOPT})*\s+commit(?=\s|$|[)}])`);
-export function commitSegment(cmd) {
-  for (const seg of shellSegments(cmd)) {
-    const inner = seg.match(/^(?:\S*\/)?(?:ba|z|da)?sh\s+-c\s+(['"])([\s\S]*)\1\s*$/);
-    if (inner) { const s = commitSegment(inner[2]); if (s) return s; continue; }
-    if (COMMIT.test(seg) && !/\s--dry-run\b/.test(seg)) return seg;
-  }
-  return null;
-}
-export const isGitCommit = (cmd) => commitSegment(cmd) !== null;
-const VERIFIED_NONE = /Verified: none \([^)\s][^)]*\)/;
-
-// What the commit's own message says, read from its segment (-m, a heredoc)
-// or a -F file. null when there's no message flag (an editor will open, or
-// --no-edit reuses a message jig can't see).
-function commitMessage(seg, cwd) {
-  if (VERIFIED_NONE.test(seg)) return { none: true };
-  const f = seg.match(/(?:^|\s)(?:-[a-zA-Z]*F\s*|--file(?:=|\s+))(?:"([^"]+)"|'([^']+)'|([^\s'"]+))/);
-  const file = f ? (f[1] ?? f[2] ?? f[3]) : null;
-  if (file && file !== '-') {
-    const p = isAbsolute(file) ? file : join(cwd, file);
-    try {
-      const st = lstatSync(p);
-      if (st.isFile() && st.size <= 65536) return { none: VERIFIED_NONE.test(readFileSync(p, 'utf8')) };
-    } catch { /* unreadable: judged as a message without the line */ }
-    return { none: false };
-  }
-  if (file || /(?:^|\s)(?:-[a-zA-Z]*m|--message)(?=[\s=]|$|["'])/.test(seg)) return { none: false };
-  return null;
-}
-
-// The commit gate, observed by default (JIG_GATES=enforce:commit to ask).
-// It only looks at repos where jig is in use: an active plan with
-// checks.json, or a review record. It compares the working-tree fingerprint,
-// not the index, so a commit that leaves verified changes unstaged can pass.
-function commitGate(input, root, seg) {
-  const plans = activePlans(root);
-  const reviewRecs = readJsonl(root, 'reviews.jsonl');
-  const used = plans.some(({ path, plan }) => planChecks(path, plan).exists) || reviewRecs.length > 0;
-  // A Blocked slice may commit its work in progress, but only when every
-  // plan being built is blocked: one blocked plan doesn't excuse another.
-  const building = plans.filter(({ path, plan }) => doingSlice(plan) && planChecks(path, plan).exists);
-  if (!used || (building.length && building.every(({ plan }) => blockedReason(plan)))) return null;
-  const msg = commitMessage(seg, input.cwd ?? root);
-  if (msg?.none) return null;
-  const tree = workTree(root);
-  if (!tree) return null;
-  const passed = (r) => (r.results ?? []).length > 0 && r.results.every((x) => x.pass);
-  // Only a passing record is cover: a fix-first review at this tree is not.
-  if (evidence(root).some((r) => r.tree === tree && passed(r)) || reviewRecs.some((r) => !r.kind && r.tree === tree && r.verdict === 'ready')) return null;
-  const why = `jig: this commit's tree (${tree.slice(0, 7)}) has no current passing evidence or review record`;
-  const fix = 'Run `jig verify --record` or jig:review first, or say in the message why nothing was verified.';
-  // No message flag: the message can't be read, so this is only logged.
-  if (!msg) { observe(input, 'pre-bash', 'commit', ask('commit', `${why}, and it has no message flag (message unknown: an editor will open or a message is reused). Logged only.`)); return null; }
-  // A gate that keeps firing gets switched off: when it enforces, two per
-  // session, then it lets go. Observed, every fire is logged, so the count
-  // the owner decides from is complete.
-  if (!observed('commit')) {
-    const st = sessionState(root, input);
-    const fired = st.data.commitFired ?? 0;
-    if (fired >= 2) return null;
-    st.data.commitFired = fired + 1;
-    st.save();
-  }
-  return ask('commit', `${why}, and its message has no "Verified: none (<reason>)" line. ${fix}`);
-}
 
 export function preBash(input) {
   const cmd = input.tool_input?.command ?? '';
@@ -705,10 +633,7 @@ export function preBash(input) {
   // Fail closed: if the parser throws, the command still asks.
   let pkgs;
   try { pkgs = installedPackages(cmd, { cwd: input.cwd ?? root, root }); } catch (e) { pkgs = [{ eco: 'shell', name: `(jig could not parse this command: ${e.message})` }]; }
-  if (!pkgs.length) {
-    const seg = commitSegment(cmd);
-    return seg ? commitGate(input, root, seg) : null;
-  }
+  if (!pkgs.length) return null;
   const reason = installReason(pkgs, activePlans(root).length > 0);
   if (!isAway(input)) return ask('install', reason);
   // Nobody to ask. In auto mode the classifier decides an install the owner
@@ -1012,17 +937,13 @@ function unattended(input, out, gate) {
 // prints nothing; observe:<gate>,<gate> does that for the named gates only.
 // Use it to count false positives before a gate enforces. Gates: protects,
 // freeze, install, tree, rounds, rules (asks for CI workflows, logs the
-// other rule files), and commit (observed unless JIG_GATES=enforce:commit).
-// Gates that ship observed until the owner decides from observe.jsonl.
-// JIG_GATES=enforce:<gate>,... makes one ask.
-const OBSERVED_BY_DEFAULT = ['commit'];
+// other rule files).
+export const GATES = ['protects', 'freeze', 'install', 'tree', 'rounds', 'rules'];
 function observed(gate) {
   const v = (process.env.JIG_GATES ?? '').trim();
   if (v === 'observe') return true;
-  const m = v.match(/^(observe|enforce):(.*)$/);
-  const named = m ? m[2].split(',').map((s) => s.trim()).includes(gate) : false;
-  if (m?.[1] === 'observe' && named) return true;
-  return OBSERVED_BY_DEFAULT.includes(gate) && !(m?.[1] === 'enforce' && named);
+  const m = v.match(/^observe:(.*)$/);
+  return Boolean(m) && m[1].split(',').map((s) => s.trim()).includes(gate);
 }
 
 function observe(input, hook, gate, out) {

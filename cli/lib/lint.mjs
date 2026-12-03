@@ -144,7 +144,9 @@ export function lintText(text, { root = null, rel = null, checks = null, paths =
       if (!s.fields.touch) err('J09', s.line, `slice ${s.id} has no "Touch:" line`);
       if (!s.fields.checks) err('J09', s.line, `slice ${s.id} has no "Checks:" line`);
     }
-    if (s.fields.touch && root && paths) {
+    // A finished slice may have deleted or moved what it touched, as J24
+    // looks ahead only.
+    if (s.fields.touch && root && paths && !['done', 'dropped'].includes(s.state)) {
       for (const t of touchPaths(s.fields.touch.value)) {
         if (!t.isNew && !/[*?]/.test(t.path) && !PLACEHOLDERS.some((x) => t.path.includes(x)) && !existsSync(join(root, t.path))) {
           err('J11', s.fields.touch.line, `${t.path} does not exist; mark it "(new)" if the slice creates it`);

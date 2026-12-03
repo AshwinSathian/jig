@@ -43,7 +43,7 @@ const MUTATIONS = [
   ['J09', full, (t) => t.replace('Checks: C3, C4\n', '')],
   ['J10', full, (t) => t.replace('Checks: C3, C4', 'Checks: C3, C9')],
   ['J10', brief, (t) => t.replace('Checks: `npm test -- rateLimit`', 'Checks: C1')],
-  ['J11', full, (t) => t.replace('`src/api/reports/export.ts (new)`', '`src/api/reports/export.ts`')],
+  ['J11', full, (t) => t.replace('Touch: `cli/lib/lint.mjs`\n', 'Touch: `src/api/reports/missing.ts`\n')],
   ['J12', full, (t) => t.replace('### S2: Export button [doing]', '### S2: Export button (~2d) [doing]')],
   ['J12', full, (t) => t.replace('Goal: the toolbar button', 'Estimated effort: 3 days. Goal: the toolbar button')],
   ['J14', full, (t) => t.replace(' Reason: it already handles quoting.', '')],
@@ -83,6 +83,12 @@ for (const [rule, base, mutate, checks, level = 'error'] of MUTATIONS) {
     assert.ok(ps.some((p) => p.rule === rule && p.level === level), `expected ${level} ${rule}, got ${JSON.stringify(ps.map((p) => `${p.level} ${p.rule}`))}`);
   });
 }
+
+test('J11 skips done and dropped slices: one may have deleted or moved what it touched', () => {
+  const gone = full.replace('Touch: `cli/lib/plan.mjs`, `src/api/reports/export.ts (new)`', 'Touch: `cli/lib/plan.mjs`, `test/deleted-by-s1.test.mjs`');
+  assert.deepEqual(lint(gone, fullChecks).filter((p) => p.rule === 'J11'), []);
+  assert.ok(lint(gone.replace('### S1: Endpoint streams CSV [done]', '### S1: Endpoint streams CSV [doing]'), fullChecks).some((p) => p.rule === 'J11'), 'still caught while the slice is open');
+});
 
 test('J24 skips done slices: a finished slice never runs its checks again', () => {
   const doneListsOther = full.replace('### S2: Export button [doing]', '### S2: Export button [done]').replace('Checks: C3, C4', 'Checks: C3, C4, C1');

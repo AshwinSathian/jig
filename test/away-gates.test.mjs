@@ -24,7 +24,7 @@ const SITES = [
   ['unappliable rule-file edit', 'pre-edit', (d) => ({ tool_name: 'Edit', tool_input: { file_path: join(d, 'CLAUDE.md'), old_string: 'not there', new_string: 'x' } })],
   ['install', 'pre-bash', () => ({ tool_name: 'Bash', tool_input: { command: 'npm i left-padd' } })],
   ['command too long to judge', 'pre-bash', () => ({ tool_name: 'Bash', tool_input: { command: `npm i ${'a'.repeat(100_001)}` } })],
-  ['enforced commit gate', 'pre-bash', () => ({ tool_name: 'Bash', tool_input: { command: 'git commit -m "wip"' } }), { JIG_GATES: 'enforce:commit' }],
+  // The enforced commit gate was here until S4 deleted the gate.
 ];
 const WORKFLOW = (d) => ({ tool_name: 'Write', tool_input: { file_path: join(d, '.github/workflows/ci.yml'), content: 'on: push\n' } });
 

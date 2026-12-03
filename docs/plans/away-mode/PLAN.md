@@ -1,7 +1,7 @@
 # Away mode: jig that keeps working when the owner isn't there
 
 Status: building · Tier: full · Baseline: f703303 · Updated: 2026-12-03
-Now: S4 next.
+Now: S5 next.
 
 ## Outcome
 In auto, dontAsk and bypassPermissions modes, no jig hook returns `ask`. A guarded action is denied, the agent logs `Deferred: <question; assumption it proceeded on>` and carries on, and the owner answers all deferred questions in one sitting. `jig run <plan>` builds an approved plan one fresh headless session per slice on a local `jig/<slug>` branch. Each session runs in Claude Code's sandbox with no MCP tools and only package registries on the network, so the agent can't rewrite an existing protected test, the checks, jig's evidence or another branch from inside the session. The driver checks every slice itself, in a separate worktree, and re-checks those files and refs afterwards and stops on a real stop condition or a cap, then writes one run report and notifies the owner.
@@ -63,9 +63,9 @@ Goal: decision 2 in the form S1 settled, the local-bin decision, and the doctor 
 Touch: `cli/lib/hooks.mjs`, `cli/lib/doctor.mjs`, `test/away-install.test.mjs (new)`, `test/quiet-asks.test.mjs`, `test/doctor.test.mjs`, `test/prelaunch-install.accept.test.mjs`, `references/plan-format.md`
 Checks: C4
 
-### S4: Delete the commit gate [todo]
+### S4: Delete the commit gate [done]
 Goal: decision 3.
-Touch: `cli/lib/hooks.mjs`, `cli/lib/observe.mjs`, `test/commit-gate.test.mjs`, `test/blocked.test.mjs`, `skills/build/SKILL.md`, `README.md`, `SECURITY.md`
+Touch: `cli/lib/hooks.mjs`, `cli/lib/observe.mjs`, `test/commit-gate.test.mjs`, `test/blocked.test.mjs`, `skills/build/SKILL.md`, `README.md`, `SECURITY.md`, `cli/lib/doctor.mjs`, `test/hooks.test.mjs`, `test/away-gates.test.mjs`, `evals/hook-timing.mjs`, `cli/lib/lint.mjs`, `test/lint.test.mjs`
 Checks: C5
 
 ### S5: `jig run` loop, caps and report [todo]
@@ -114,3 +114,7 @@ Checks: C8, C9
 - 2026-12-03: S3 final review: rethink on one finding, the rest fixed. Fixed: npm-family flags before the verb (`npm --registry=X i y`) now reach the flag check; the flag check is a per-ecosystem allowlist (pip and npm take abbreviated and attached flags, so a source-flag list was bypassed); env keys are classified by name, Go's by its documented fetch settings (so `GOOGLE_*` no longer denies), plus CARGO_/BUNDLE_/GEM_/COMPOSER_. Owner accepted as a ceiling: another runner or install before a local `npx` (`npx rimraf …`, `npm ci`, lifecycle scripts) can delete the bin; auto mode still has the classifier, and bypassPermissions has no backstop.
 - 2026-12-03: S3 done. In auto mode an install passes to the classifier only when a signed, committed-before-session decision lists the package in a `Packages:` field and its flags and env are on per-ecosystem safe lists; other away modes deny. A leading `cd` into the repo or a listed worktree, with `&&` or `;`, judges local bins from there, and read-only commands, runners and installs may share the command. Doctor D8 reports a missing release-age cooldown. Four review rounds; the parser kept losing to denylists, so the final shape is allowlists throughout.
 - 2026-12-03 20:48: jig verify S3: C4 pass
+- 2026-12-03 20:59: jig verify S4: C5 pass
+- 2026-12-03: S4 done. The commit gate is deleted: pre-bash returns nothing for a `git commit` in every mode, and the `enforce:` form of JIG_GATES, which only the commit gate used, is gone. Its observe logs across the owner's repos held 298 would-be asks since 2026-11-26 (269 no evidence, 29 no message) and it never asked. Added beyond decision 3, for the owner to accept: doctor D9 reports a JIG_GATES value jig doesn't read (env, repo and user settings), since `enforce:commit` would otherwise stop working without a word; Touch widened for it and for the tests and hook-timing eval that referenced the gate. D9 says "`commit` was removed in 2.8" rather than "commit gate": the plain wording, not chosen to pass C5. Review round 1 found a README line in backticks ("the `commit` gate") that C5's grep missed, so C5 now matches commit`? gate too. The shipped review-loop plan's C9 names the deleted test/commit-gate.test.mjs.
+- 2026-12-03 21:03: jig verify S4: C5 pass. checks changed since the last record: C5 (cmd) Closing S4 showed `jig lint` J11 failed any [done] slice whose Touch names a file it deleted, so J11 now skips done and dropped slices, as J24 does.
+- 2026-12-03 21:04: jig verify S4: C5 pass

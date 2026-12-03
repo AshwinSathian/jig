@@ -107,3 +107,41 @@ test('pathMatches handles exact, directory and glob patterns', () => {
   assert.ok(pathMatches('a/b/c.ts', 'a/**/*.ts'));
   assert.ok(!pathMatches('src/ab.js', 'src/a.js'));
 });
+
+// away-mode S4: the commit gate is gone. It never asked by default, and in
+// 23 hours of one session it would have asked 193 times.
+test('a git commit gets nothing from jig, in any mode, and logs nothing', async () => {
+  const { existsSync } = await import('node:fs');
+  const { dir } = planRepo();
+  writeFileSync(join(dir, 'src/a.js'), 'export const a = 2;\n'); // unverified work
+  for (const [mode, env] of [['default', {}], ['auto', {}], ['bypassPermissions', {}], ['default', { JIG_GATES: 'observe' }], ['default', { JIG_GATES: 'enforce:commit' }]]) {
+    for (const command of ['git commit -qm wip', 'git commit', 'git -C . commit -am "x"'])
+      assert.equal(hook('pre-bash', base(dir, { permission_mode: mode, tool_name: 'Bash', tool_input: { command } }), env), null, `${command} in ${mode} ${JSON.stringify(env)}`);
+  }
+  assert.equal(existsSync(join(dir, '.git/jig/observe.jsonl')), false);
+});
+
+test('doctor D9: a JIG_GATES value jig does not read is a gap', async () => {
+  const { mkdirSync, mkdtempSync, realpathSync } = await import('node:fs');
+  const { tmpdir } = await import('node:os');
+  const { diagnose } = await import('../cli/lib/doctor.mjs');
+  const home = realpathSync(mkdtempSync(join(tmpdir(), 'jig-home-')));
+  const d9 = (dir) => diagnose(dir, { home }).filter((f) => f.id === 'D9');
+  const withGates = (v) => { const { dir } = tempRepo(); mkdirSync(join(dir, '.claude')); writeFileSync(join(dir, '.claude/settings.json'), JSON.stringify({ env: { JIG_GATES: v } })); return dir; };
+  const saved = process.env.JIG_GATES; delete process.env.JIG_GATES;
+  try {
+    assert.deepEqual(d9(tempRepo().dir), []);
+    for (const ok of ['observe', 'observe:freeze,tree', 'observe:rules']) assert.deepEqual(d9(withGates(ok)), [], ok);
+    const [f] = d9(withGates('enforce:commit'));
+    assert.equal(f.level, 'gap');
+    assert.match(f.msg, /`commit` was removed in 2\.8/);
+    assert.match(d9(withGates('observe:freez'))[0].msg, /"freez"/);
+    assert.deepEqual(d9(withGates('observe:freeze,')), [], 'a trailing comma is no gap');
+    process.env.JIG_GATES = 'enforce:commit';
+    assert.equal(d9(withGates('enforce:commit')).length, 1, 'the same value in the env and a file is reported once');
+    delete process.env.JIG_GATES;
+    mkdirSync(join(home, '.claude'), { recursive: true });
+    writeFileSync(join(home, '.claude/settings.json'), JSON.stringify({ env: { JIG_GATES: 'observe:commit' } }));
+    assert.match(d9(tempRepo().dir)[0].msg, /~\/\.claude\/settings\.json/);
+  } finally { if (saved !== undefined) process.env.JIG_GATES = saved; }
+});
