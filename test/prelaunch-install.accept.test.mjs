@@ -79,7 +79,7 @@ test('local runners do not ask; fetching runners still do', () => {
   mkdirSync(join(dir, 'sub')); writeFileSync(join(dir, 'sub/package.json'), '{}');
   for (const [cwd, cmd] of [[dir, 'npx dirbin'], [join(dir, 'sub'), 'npx tsc']])
     assert.equal(hook('pre-bash', base(cwd, { tool_input: { command: cmd } }))?.hookSpecificOutput?.permissionDecision, 'ask', `${cmd} in ${cwd}`);
-  for (const cmd of ['npx leftpad-xyz', 'npx tsc@5 --noEmit', 'npx -p evil tsc', 'npx --yes leftpad-xyz', 'npm exec leftpad-xyz', 'pnpm dlx leftpad-xyz', 'npx @scope/tsc', 'cd web && npx tsc', 'cd /tmp && npx tsc', '(cd /tmp && npx tsc)', 'env -C /tmp npx tsc', 'bash -c "cd /tmp && npx tsc"', 'npm --prefix /tmp exec tsc', 'npx tsc $(cd /tmp)'])
+  for (const cmd of ['npx leftpad-xyz', 'npx tsc@5 --noEmit', 'npx -p evil tsc', 'npx --yes leftpad-xyz', 'npm exec leftpad-xyz', 'pnpm dlx leftpad-xyz', 'npx @scope/tsc', 'cd /tmp && npx tsc', '(cd /tmp && npx tsc)', 'env -C /tmp npx tsc', 'bash -c "cd /tmp && npx tsc"', 'npm --prefix /tmp exec tsc', 'npx tsc $(cd /tmp)'])
     assert.equal(asks(dir, cmd), true, cmd);
 });
 

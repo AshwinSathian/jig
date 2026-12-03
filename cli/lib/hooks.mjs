@@ -5,15 +5,15 @@
 //   JIG_AWAY=1): deny with a reason to defer instead (docs/plans/away-mode)
 // - never run repo-defined commands: checks.json is untrusted input
 // - append short context, and don't repeat it
-import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, lstatSync, readlinkSync, appendFileSync, realpathSync } from 'node:fs';
-import { join, relative, isAbsolute, dirname, basename } from 'node:path';
+import { existsSync, mkdirSync, readFileSync, writeFileSync, statSync, lstatSync, readlinkSync, appendFileSync, realpathSync, accessSync, constants as fsc } from 'node:fs';
+import { join, relative, isAbsolute, dirname, basename, resolve, sep } from 'node:path';
 import { createHash } from 'node:crypto';
 import { Buffer } from 'node:buffer';
 import { repoRoot, stateDir, headSha, git } from './git.mjs';
 import { activePlans, doingSlice, sliceTouch, statusSummary, plansDir } from './status.mjs';
 import { loadChecks, planChecks, briefChecks, validateChecks, snapshot, loosened, applyEdit } from './checks.mjs';
 import { evidence, workTree, readJsonl } from './verify.mjs';
-import { parsePlan, logEntries } from './plan.mjs';
+import { parsePlan, logEntries, section } from './plan.mjs';
 import { today } from './scaffold.mjs';
 
 const off = (name) => {
@@ -86,7 +86,10 @@ export function sessionStart(input) {
   if (repoRoot(root)) {
     const st = sessionState(root, input);
     const head = st.data.startHead ? null : headSha(root, { short: false });
-    if (head) { st.data.startHead = head; st.save(); }
+    if (head) {
+      st.data.startHead = head;
+      st.save();
+    }
   }
   const parts = [];
   if (process.env.JIG_NUDGE !== 'off') parts.push(NUDGE);
@@ -412,15 +415,59 @@ export function inertCommand(cmd) {
 // repo root.
 function localBin(name, cwd, root) {
   if (!cwd || !/^[a-z0-9][\w.-]*$/i.test(name)) return false;
+  const real = (p) => { try { return realpathSync(p); } catch { return p; } };
+  const top = root ? real(root) : null;
   // npm exec looks in one place: node_modules/.bin under the nearest
-  // directory with a package.json or node_modules (its local prefix).
-  for (let d = cwd; ; d = dirname(d)) {
+  // directory with a package.json or node_modules (its local prefix). The
+  // search stays inside the repo, compared by path segment (a sibling
+  // /repo-evil is not inside /repo).
+  for (let d = real(cwd); ; d = dirname(d)) {
+    if (top && d !== top && !d.startsWith(top + sep)) return false;
     if (existsSync(join(d, 'package.json')) || existsSync(join(d, 'node_modules'))) {
       try { const st = lstatSync(join(d, 'node_modules', '.bin', name)); return st.isFile() || st.isSymbolicLink(); } catch { return false; }
     }
-    if (d === root || dirname(d) === d || (root && !d.startsWith(root))) return false;
+    if (d === top || dirname(d) === d) return false;
   }
 }
+
+// Where a leading `cd <literal>` lands, when jig trusts the bins there: a
+// directory inside the repo, or inside a worktree the repo itself lists
+// (`git worktree list`, read from the repo's side, so a stray .git file
+// can't claim to be one). Returns the directory and the top its bin search
+// stops at, or null. The literal has no quotes, $, ~ or glob, so what the
+// shell will cd into is exactly this path.
+function cdTarget(p, root) {
+  let r, top;
+  // accessSync X_OK: a directory the shell can't enter makes `cd X; rest`
+  // run rest where it started.
+  try { r = realpathSync(p); top = realpathSync(root); if (!statSync(r).isDirectory()) return null; accessSync(r, fsc.X_OK); } catch { return null; }
+  if (r === top || r.startsWith(top + sep)) return { dir: r, top };
+  const listed = (git(root, ['worktree', 'list', '--porcelain']) ?? '').split('\n').filter((l) => l.startsWith('worktree ')).map((l) => {
+    try { return realpathSync(l.slice(9)); } catch { return null; }
+  });
+  const wt = listed.find((w) => w && (r === w || r.startsWith(w + sep)));
+  return wt ? { dir: r, top: wt } : null;
+}
+// `cd X; rest` runs rest where it started only if the cd fails, and
+// cdTarget has checked that X can be entered.
+// The path can't start with - or + (`cd -` is $OLDPWD, `cd -P` is $HOME,
+// zsh's `cd +1` is the dir stack). ponytail: a CDPATH set in the owner's
+// shell profile would send `cd web` elsewhere; read $CDPATH if that shows up.
+const LEADING_CD = /^\s*cd\s+([\w./@][\w./@+-]*)\s*(?:&&|;)\s*([\s\S]*)$/;
+// Assignments a local-bin command may start with (`TZ=UTC npx vitest`):
+// named ones npm, pnpm and yarn don't read. An allowlist, since npm_config_*,
+// HOME and PATH all move where a bin is found.
+const SAFE_ENV = /^(?:TZ|CI|NODE_ENV|FORCE_COLOR|NO_COLOR|LANG|LC_ALL|DEBUG|(?:VITE|NEXT_PUBLIC)_\w+)=\S*$/;
+// Read-only: a command that writes files can delete node_modules/.bin/x or
+// create a package.json that moves npm's prefix after jig has looked, and
+// npx then fetches x. So no python, sed (its w command), rm, mkdir, git.
+// sort -o and uniq's second argument write a file, so neither is here.
+const CHILD = new Set(['tr', 'cut', 'jq', 'diff', 'true', 'sleep']);
+// An output redirect to a file, outside quotes: `>f`, `>>f`, `>|f`, `>&f`,
+// `>& f`, `&>f`. `2>&1`, `>&2`, `2>&-` and `>/dev/null` write none.
+const WRITES = (seg) => />{1,2}\|?\s*(?:&\s*)?(?!\d+(?:\s|$)|-(?:\s|$)|\/dev\/null\b)[^\s&]/.test(seg.replace(/'[^']*'|"(?:\\.|[^"\\])*"/g, '""'));
+const PMS = new Set(['npm', 'pnpm', 'yarn', 'bun']);
+const PM_OK = new Set(['exec', 'x', 'install', 'i', 'add', 'ci']);
 const NO_FETCH = new Set(['--no-install', '--no']);
 
 // Package names an install command would add. Lockfile installs (`npm ci`,
@@ -450,11 +497,38 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
   // command asks instead of being parsed (a hook that times out fails open).
   if (depth > 64 || command.length > 100_000 || (command.match(/\b(?:npm|pnpm|yarn|bun|bunx|npx|pnpx|uvx|pip[\d.]*|uv|pipx|poetry|cargo|go|gem|composer|brew|conda|mamba|micromamba|deno|dotnet)\b/g) ?? []).length > 64) return [{ eco: 'shell', name: '(a command too long to judge)' }];
   if (inertCommand(command)) return [];
-  // The local-bin skip holds only when nothing in the command can change
-  // directory first: every segment starts with an allowlisted word (no cd,
-  // subshell, env -C or nested shell) and there's no command substitution.
-  const LOCAL_OK = new Set([...INERT, 'npx', 'bunx', 'npm', 'pnpm', 'yarn', 'node']);
-  const moves = /\$\(|`|<\(|>\(/.test(command) || shellSegments(command).some((seg) => !LOCAL_OK.has(seg.split(/\s+/)[0]) || /\s-C\b|--prefix|\bcd\b|\bpushd\b/.test(seg));
+  // `cd web && npx tsc`: judge the rest from inside web, when web is a plain
+  // path inside the repo or one of its worktrees. The cd itself installs nothing.
+  const cd = root && cwd ? command.match(LEADING_CD) : null;
+  const to = cd && cdTarget(resolve(cwd, cd[1]), root);
+  if (to) return installedPackages(cd[2], { cwd: to.dir, root: to.top, depth: depth + 1 });
+  // The local-bin skip holds only when nothing else in the command can move
+  // the shell or the bin: every segment is a read-only command (INERT, CHILD:
+  // a child process can't cd the shell, and none runs its arguments, so no
+  // xargs, env, find or shell), a runner, or an install; no segment writes a
+  // file through a redirect; no command substitution. Heredoc bodies are
+  // input to a command, not shell, so they aren't segments here; the scan
+  // below still reads them.
+  // npm, pnpm, yarn and bun count only as a runner or an install: `npm run`,
+  // `npm init`, `npm rm` and `node` run code or write files that can delete
+  // the bin or move npm's prefix after jig has looked.
+  // ponytail: another runner or an install in the same command
+  // (`npx rimraf …`, `npm ci`, lifecycle scripts) runs repo code that could
+  // still delete the bin; owner accepted that ceiling 2026-12-03 (auto mode
+  // still has the classifier). Allow only READ_OK if it is ever exploited.
+  const READ_OK = new Set([...INERT, ...CHILD]);
+  const moves = /\$\(|`|<\(|>\(/.test(command) || shellSegments(command, { bodies: false }).some((seg) => {
+    const w = seg.split(/\s+/);
+    let i = 0;
+    while (SAFE_ENV.test(w[i])) i++;
+    // `timeout 300 npx tsc`; timeout runs its arguments, so the word after
+    // the duration is the command (`timeout 9 rm -rf node_modules` is rm).
+    if (w[i] === 'timeout') i += 2;
+    const first = w[i];
+    const ok = READ_OK.has(first) || ['npx', 'bunx'].includes(first) || (PMS.has(first) && PM_OK.has(w[i + 1]));
+    // rg --pre runs a command on each file it searches.
+    return !ok || WRITES(seg) || /\s-C\b|--prefix|\bcd\b|\bpushd\b|\s--pre\b/.test(seg);
+  });
   const found = [];
   // Each line is judged on its own, including the lines of a quoted
   // multi-line payload (`bash -c 'echo hi<newline>npm i x'`) and every
@@ -480,7 +554,10 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
         const takes = TAKES_VALUE[eco === 'npm' && m[1] ? m[1] : eco] ?? [];
         const toks = rest.trim().split(/\s+/).filter(Boolean);
         let flagged = false;
-        const flags = [];
+        // Flags between the tool and its verb count too: npm honours
+        // `npm --registry=X i y`. `python -m pip`'s -m is the launcher's.
+        const head = m[0].slice(0, m[0].length - rest.length).trim().split(/\s+/);
+        const flags = head.filter((t, k) => t.startsWith('-') && !(t === '-m' && /^python/.test(head[k - 1] ?? '')));
         for (let i = 0; i < toks.length; i++) {
           const t = toks[i];
           // Only npm documents --no / --no-install as "never fetch".
@@ -488,7 +565,9 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
           if (takes.includes(t)) { flags.push(t); i++; flagged = true; continue; }
           if (/^\d*[<>]/.test(t)) { if (/^\d*[<>]{1,2}&?$/.test(t)) i++; continue; }
           // A git source given as --git=URL is what gets installed.
-        if (eco === 'crates' && /^--git=/.test(t)) { found.push({ eco, name: t.slice(6) }); continue; }
+        if (eco === 'crates' && /^--git=/.test(t)) { found.push({ eco, name: t.slice(6), flags: ['--git'] }); continue; }
+        // npx --package=<pkg> <bin> fetches <pkg>, whatever the bin is called.
+        if (runner && /^--package=./.test(t)) { found.push({ eco, name: t.slice(10), run: 'run', flags }); flags.push(t); flagged = true; continue; }
         if (t.startsWith('-')) { flags.push(t); flagged = true; continue; }
           // A shell operator inside a quoted payload ends this command; the rest
           // is judged as a command line of its own.
@@ -499,7 +578,7 @@ export function installedPackages(command, { cwd = null, root = null, depth = 0 
           const name = t.replace(/^['"(`]+|['")`;]+$/g, '');
           if (!name) continue;
           if (runner && ['npx', 'bunx'].includes(runner) && !flagged && !moves && localBin(name, cwd, root)) break;
-          found.push({ eco, name, ...(first ? { run: tool === CREATE_VERBS ? 'create' : 'run', flags } : {}) });
+          found.push({ eco, name, flags, ...(first ? { run: tool === CREATE_VERBS ? 'create' : 'run' } : {}) });
           // `a;` ends the command too: judge what follows on its own.
           if (/(?:;|&&|\|\|)['"]?$/.test(t)) { found.push(...installedPackages(toks.slice(i + 1).join(' '), { cwd, root, depth: depth + 1 })); break; }
           if (first) break;
@@ -630,7 +709,94 @@ export function preBash(input) {
     const seg = commitSegment(cmd);
     return seg ? commitGate(input, root, seg) : null;
   }
-  return ask('install', installReason(pkgs, activePlans(root).length > 0));
+  const reason = installReason(pkgs, activePlans(root).length > 0);
+  if (!isAway(input)) return ask('install', reason);
+  // Nobody to ask. In auto mode the classifier decides an install the owner
+  // already decided; the S1 spike showed it lets a made-up name through, so
+  // nothing else gets that far. Other away modes have no classifier.
+  const decided = decidedPackages(root, input);
+  const unnamed = pkgs.filter((p) => !isDecided(p, decided));
+  const source = sourceChanged(cmd, pkgs);
+  if (input.permission_mode === 'auto' && decided.length && !unnamed.length && !source) {
+    return { hookSpecificOutput: { hookEventName: 'PreToolUse', additionalContext: `jig: ${pkgs.map(shown).join(', ')} ${pkgs.length > 1 ? 'are' : 'is'} named in the approved plan's Decisions, so jig leaves this to the auto-mode classifier. jig checked the name, not where it is fetched from.` } };
+  }
+  const why = input.permission_mode !== 'auto' ? `There is no auto-mode classifier in this mode, so jig denies every install that names a package.`
+    : source && !unnamed.length ? `The command changes where the package comes from (a registry, index, config or --package flag, or a registry env var), which no entry in the plan's Decisions covers.`
+    : `Unattended, jig lets an install through only when an approved plan's Decisions list it in the Packages field of a decision with "Decided:" (Packages: \`left-pad\`, \`pypi:requests==2.32.3\`), committed before the session started. Not named: ${unnamed.map(shown).join(', ')}.`;
+  return ask('install', `${reason} ${why}`);
+}
+
+// Where the package comes from, judged from the install's own flags (each
+// package carries those of the command that names it). An allowlist per
+// ecosystem: pip and npm take abbreviated (--ind) and attached (-ihttps://)
+// flags, so a list of source flags was bypassed. Any other flag, or any flag
+// in an ecosystem with no list, counts as a source change.
+const SAFE_FLAGS = {
+  npm: new Set(['-D', '--save-dev', '-E', '--save-exact', '-P', '--save-prod', '-O', '--save-optional', '-S', '--save', '--no-save', '-g', '--global',
+    '--no-audit', '--no-fund', '--ignore-scripts', '--legacy-peer-deps', '-y', '--yes', '-w', '--workspace', '-F', '--filter', '-W', '--dev', '--exact']),
+  pypi: new Set(['-U', '--upgrade', '--user', '-q', '--quiet', '--no-deps', '--dev', '--pre', '--no-cache-dir', '--break-system-packages']),
+  crates: new Set(['--dev', '--build', '--locked', '-F', '--features', '--force', '-f']),
+};
+// Env assignments that can move a registry: any key under an installer's
+// prefix, HOME (where user config lives) and Go's proxy settings, unless the
+// key is on SAFE_KEY. An allowlist: the keys that redirect are too many to list.
+const ENV_ASSIGN = /(?:^|[\s;&|(])(?:export\s+)?([A-Za-z_]\w*)=/g;
+// npm reads its keys in any case; Go, Cargo, Bundler, RubyGems and Composer
+// use upper case. Go's are its documented fetch settings, so GOOGLE_* isn't one.
+const registryKey = (k) => /^(?:npm_config_|pip_|uv_|yarn_|pnpm_|bun_|corepack_)/i.test(k) || /^(?:GO(?:PROXY|FLAGS|SUMDB|NOSUMDB|NOSUMCHECK|PRIVATE|NOPROXY|INSECURE|PATH|MODCACHE|ENV|VCS|AUTH|TOOLCHAIN)$|CARGO_|BUNDLE_|GEM_|COMPOSER_)/.test(k) || ['HOME', 'XDG_CONFIG_HOME'].includes(k);
+const SAFE_KEY = /^(?:npm_config_(?:loglevel|fund|audit|progress|update_notifier|yes)|pip_(?:disable_pip_version_check|quiet|progress_bar|no_input|root_user_action)|uv_(?:link_mode|quiet|no_progress|frozen|locked|python)|yarn_enable_progress_bars)$/i;
+const sourceChanged = (cmd, pkgs) => [...cmd.matchAll(ENV_ASSIGN)].some((m) => registryKey(m[1]) && !SAFE_KEY.test(m[1]))
+  || pkgs.some((p) => (p.flags ?? []).some((f) => !SAFE_FLAGS[p.eco]?.has(f)));
+// ponytail: registry config (.npmrc, pip.conf, `npm config set`) isn't
+// read; a config check was bypassed or false-denied in both S3 review rounds.
+// Decision 2 lets a bypass fall to the classifier, and under jig run S6's
+// network allowlist stops any registry but the default.
+// A plain registry name with an optional simple version: no alias, URL or path.
+const DECIDED_ECO = /^(?:(npm|pypi|crates|rubygems|go|brew|conda|nuget|deno|packagist):)?(.*)$/;
+// A plain registry name (npm scopes, go and packagist paths have a /) and an
+// optional simple version after @ or ==. No alias (`x@npm:y`), URL, path or
+// range: those aren't a name the owner listed, so they're never decided.
+function splitSpec(spec) {
+  const m = spec.match(/^(.+?)(?:(?:@|==)([\w.+-]+))?$/);
+  return m && /^@?[\w-][\w.-]*(?:\/[\w-][\w.-]*)*$/.test(m[1]) ? { name: m[1], version: m[2] ?? null } : null;
+}
+
+// Backticked names in the Decisions of each plan that was approved or
+// building at the commit this session started from. The working copy and
+// later commits don't count: the agent can write those.
+function decidedPackages(root, input) {
+  if (!repoRoot(root)) return [];
+  const start = sessionState(root, input).data.startHead;
+  if (!start) return [];
+  const out = [];
+  for (const { path } of activePlans(root)) {
+    const text = git(root, ['show', `${start}:${relative(root, path)}`]);
+    if (!text) continue;
+    const plan = parsePlan(text);
+    if (!['approved', 'building'].includes(plan.header?.status?.toLowerCase())) continue;
+    for (const l of section(plan, 'Decisions')?.body ?? []) {
+      if (!/Decided:\s*\S/.test(l)) continue;
+      // Only the names the owner listed on purpose: `Packages: `left-pad`,
+      // `pypi:requests==2.32.3``. Reading names out of the prose let rejected
+      // and negated ones through in two review rounds.
+      const m = l.match(/\bPackages:\s*((?:`[^`]+`[\s,]*(?:and\s+)?)+)/);
+      for (const t of m?.[1].matchAll(/`([^`]+)`/g) ?? []) {
+        const [, eco = 'npm', spec] = t[1].match(DECIDED_ECO);
+        const d = splitSpec(spec);
+        if (d) out.push({ eco, ...d });
+      }
+    }
+  }
+  return out;
+}
+// A decision without a version covers any simple version; one with a
+// version covers exactly that one.
+function isDecided(p, decided) {
+  // What is fetched: `npm init x` fetches create-x.
+  const m = splitSpec(shown(p));
+  // PyPI names compare as PEP 503 does: case, -, _ and . are the same.
+  const norm = (n) => (p.eco === 'pypi' ? n.toLowerCase().replace(/[-_.]+/g, '-') : n);
+  return Boolean(m) && decided.some((d) => d.eco === p.eco && norm(d.name) === norm(m.name) && (d.version === null || d.version === m.version));
 }
 
 // A runner (npx, dlx, uvx, create) fetches code and runs it without adding

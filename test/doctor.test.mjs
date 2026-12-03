@@ -26,9 +26,10 @@ test('well-harnessed repo: no gaps', () => {
   mkdirSync(join(dir, '.github/workflows'), { recursive: true });
   writeFileSync(join(dir, '.github/workflows/ci.yml'), 'steps:\n - run: npm ci && npm test\n - uses: gitleaks/gitleaks-action@v2\n - uses: github/codeql-action/analyze@v3\n');
   writeFileSync(join(dir, '.env'), 'SECRET=1\n');
+  writeFileSync(join(dir, '.npmrc'), 'min-release-age=1\n');
   mkdirSync(join(dir, '.claude'));
   writeFileSync(join(dir, '.claude/settings.json'), JSON.stringify({ permissions: { deny: ['Read(./.env)', 'Read(./.env.*)'] } }));
-  const F = diagnose(dir);
+  const F = diagnose(dir, { home: dir });
   assert.deepEqual(F.filter((f) => f.level === 'gap' || f.level === 'review'), []);
 });
 
