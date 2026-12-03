@@ -9,12 +9,18 @@ argument-hint: plan path or slice ID (optional)
 
 Work one slice per session. A long session degrades as context fills, and it tends to take on too much and declare victory early. The plan file holds everything a fresh session needs.
 
+## When nobody can answer
+
+jig's session context says when a session is unattended (auto, dontAsk or bypassPermissions mode, or `JIG_AWAY=1`). Nobody answers until it ends. Wherever this skill says to stop for the owner or ask them and other work can still go on, append `- <date>: Deferred: <question>; <the assumption you proceed on>` to the Log and carry on with what doesn't depend on it. That covers a spec and test conflict (leave the test, build the rest), a flaky test (don't delete it), a check that can't run here, and an install the plan's Decisions don't list (jig denies it). End with `Blocked:` only when no work can go on: the fast checks fail before you change anything, a review returns `rethink`, a check fails three rounds, or the question is about a one-way door. When jig denies a call, don't reach the same result another way.
+
+Under `jig run` (`JIG_RUN=1`) the driver checks and records each slice after the session, and reviews the whole branch at the end. Run `jig verify` without `--record` (the sandbox can't write the evidence), skip the per-slice `jig:review`, commit with `Verified: by jig run`, leave `Status:` alone, and stop after one slice.
+
 ## 1. Resume
 
 Run `jig status`, then read the plan: its human layer, the slice you're working on, and the last few Log entries. Run `git status` and `git log -3`, so you start from what's actually there, not from memory.
 
 - **A slice already `[doing]`:** continue it. Check its Log lines to see how far it got.
-- **Otherwise:** take the first `[todo]` slice, mark it `[doing]`, and update `Now:`. Set the plan's status to `building` if it's still `approved`.
+- **Otherwise:** take the first `[todo]` slice, mark it `[doing]`, and update `Now:`. Set the plan's status to `building` if it's still `approved`, except under `jig run`.
 - **The plan isn't approved:** stop and send the owner back to it. Building an unapproved plan skips the gate they rely on.
 
 Run the repo's fast checks before changing anything. If they already fail, log that and tell the owner, so their failures aren't blamed on your work.

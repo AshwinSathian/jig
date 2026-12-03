@@ -25,6 +25,8 @@ Then check the request for ambiguity as a separate step, before planning. Models
 
 Ask everything in the first group together, in one AskUserQuestion call when it's available, with your recommended answer first. If nothing is in that group, don't ask. If the owner said to proceed without questions, record the first group as assumptions too, except anything destructive or irreversible, which still needs a yes.
 
+**Nobody to ask** (jig's session context says the session is unattended): record the first group as Assumptions, leave the plan at `Status: draft` whatever step 6 would decide, and say so in the Log and in your reply. Only the owner approves a plan, and `jig run` never builds a draft.
+
 ## 2. Survey
 
 Read the code the change will touch before deciding anything:

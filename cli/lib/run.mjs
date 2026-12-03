@@ -14,11 +14,12 @@ import { URL } from 'node:url';
 import { createHash } from 'node:crypto';
 import { setImmediate } from 'node:timers/promises';
 import { git, headSha, stateDir } from './git.mjs';
-import { readPlan } from './status.mjs';
+import { readPlan, plansDir } from './status.mjs';
 import { logEntries, parsePlan } from './plan.mjs';
 import { planChecks, briefChecks, snapshot, loosened } from './checks.mjs';
 import { runCheck, logLine, appendLog, workTree } from './verify.mjs';
 import { pathMatches } from './hooks.mjs';
+import { tamperSignals, diffFiles, recordReview } from './review.mjs';
 
 export const RUN_DEFAULTS = { budget: 10, maxSlices: 5, timeoutMin: 60 };
 const ROW = 3;
@@ -177,6 +178,9 @@ export function packageJsonProblem(startText, headText) {
   if (rest(a) !== rest(b)) return 'package.json changed outside its dependency lists since the run started';
   for (const f of DEP_FIELDS) {
     for (const [name, spec] of Object.entries(a[f] ?? {})) if (b[f]?.[name] !== spec) return `${f}.${name} changed in package.json since the run started`;
+    // An added one names a registry version or range: no file:, link:,
+    // workspace:, npm: alias, git, URL or path.
+    for (const [name, spec] of Object.entries(b[f] ?? {})) if (!(name in (a[f] ?? {})) && (typeof spec !== 'string' || /[:/#\\]|^\./.test(spec))) return `${f}.${name} was added as ${JSON.stringify(spec)}; jig run installs only a registry version or range`;
   }
   return null;
 }
@@ -316,10 +320,10 @@ function recordVerify(root, planPath, slice, checks, raw, tree, head) {
 
 // One headless session. Resolves with the parsed stream: the result event,
 // tool calls in order, and whether the wall-clock timeout killed it.
-function session(root, args, timeoutMs, onChild) {
+function session(root, args, timeoutMs, onChild, env = {}) {
   return new Promise((resolve) => {
     // Its own process group, so a stop kills what its Bash tool started too.
-    const child = spawn(process.env.JIG_CLAUDE || 'claude', args, { cwd: root, env: { ...process.env, JIG_AWAY: '1', JIG_RUN: '1' }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
+    const child = spawn(process.env.JIG_CLAUDE || 'claude', args, { cwd: root, env: { ...process.env, JIG_AWAY: '1', JIG_RUN: '1', ...env }, stdio: ['ignore', 'pipe', 'pipe'], detached: true });
     onChild(child);
     let out = ''; let err = ''; let timedOut = false; let settled = false;
     child.stdout.on('data', (d) => { out += d; });
@@ -347,23 +351,41 @@ export function stopChild(child) {
 
 // Denials from the result event, and the longest run of them among the
 // session's tool results, in order.
+// With each denial, the reason the session was given, and the calls the
+// sandbox stopped at the OS, which are no permission denial.
+const OS_ERROR = /EPERM|Operation not permitted|Read-only file system/i;
 function denialStats(events, result) {
   const denied = new Set((result?.permission_denials ?? []).map((d) => d.tool_use_id));
+  const text = (c) => (typeof c.content === 'string' ? c.content : JSON.stringify(c.content ?? '')).slice(0, 300);
+  const inputs = new Map();
+  const reasons = new Map();
+  const sandboxed = [];
   let row = 0; let maxRow = 0;
   for (const e of events) {
-    if (e.type !== 'user') continue;
     for (const c of e.message?.content ?? []) {
-      if (c.type !== 'tool_result') continue;
+      if (e.type === 'assistant' && c.type === 'tool_use') inputs.set(c.id, { tool: c.name, input: c.input });
+      if (e.type !== 'user' || c.type !== 'tool_result') continue;
       row = denied.has(c.tool_use_id) ? row + 1 : 0;
       maxRow = Math.max(maxRow, row);
+      if (denied.has(c.tool_use_id)) reasons.set(c.tool_use_id, text(c));
+      else if (c.is_error && OS_ERROR.test(text(c))) sandboxed.push({ ...inputs.get(c.tool_use_id), why: text(c) });
     }
   }
-  return { list: (result?.permission_denials ?? []).map((d) => ({ tool: d.tool_name, input: d.tool_input })), maxRow };
+  return { list: (result?.permission_denials ?? []).map((d) => ({ tool: d.tool_name, input: d.tool_input, why: reasons.get(d.tool_use_id) ?? null })), maxRow, sandboxed };
 }
 
 export function sessionArgs(prompt, sliceBudget, model, settingsPath) {
   return ['-p', prompt, '--permission-mode', 'auto', '--permission-prompts', 'none', '--output-format', 'stream-json', '--verbose',
     '--max-budget-usd', sliceBudget.toFixed(2), '--strict-mcp-config', '--settings', settingsPath, ...(model ? ['--model', model] : [])];
+}
+
+const reviewPrompt = (target, base) => `Use the jig:review skill to review ${target} from ${base} to HEAD, starting from \`jig review --json --base ${base}\`. This is jig run's unattended review: follow the skill's "When nobody can answer" section, change no file, commit nothing, and end your reply with the record JSON between a line JIG-REVIEW-BEGIN and a line JIG-REVIEW-END.`;
+
+// The record JSON a review session ends with, or null.
+export function reviewRecord(text) {
+  const m = /JIG-REVIEW-BEGIN\s*([\s\S]*?)\s*JIG-REVIEW-END/.exec(text ?? '');
+  if (!m) return null;
+  try { return JSON.parse(m[1].replace(/^```\w*\s*|\s*```$/g, '')); } catch { return null; }
 }
 
 const promptFor = (rel) => `Use the jig:build skill to work the next slice of ${rel}. This is an unattended jig run: nobody can answer a question until it ends. Where the build skill would stop for the owner but the rest of the slice can go on, append a Deferred: line to the plan's Log and carry on; end with a Blocked: line only when the work can't go on. Commit the slice when its checks pass.`;
@@ -421,8 +443,9 @@ export async function runPlan(root, planPath, opts = {}) {
   try { writeFileSync(lock, JSON.stringify({ pid: process.pid, t: Date.now(), plan: rel }), { flag: 'wx' }); } catch { return refuse('another jig run took the lock just now'); }
 
   let child = null;
-  const report = { v: 1, plan: rel, branch: target, startedAt: new Date().toISOString(), budget: o.budget, sliceBudget: o.sliceBudget, maxSlices: o.maxSlices, spent: 0, slices: [], deferred: [], notes: [], stop: null, why: '' };
-  const onSignal = (sig) => { report.stop ??= 'interrupted'; report.why ||= `stopped by ${sig}`; stopChild(child); };
+  const report = { v: 1, plan: rel, branch: target, startedAt: new Date().toISOString(), budget: o.budget, sliceBudget: o.sliceBudget, maxSlices: o.maxSlices, spent: 0, slices: [], deferred: [], notes: [], reviews: [], stop: null, why: '' };
+  // A run that shipped can still be interrupted during its review.
+  const onSignal = (sig) => { if (!report.stop || report.stop === 'shipped') { report.stop = 'interrupted'; report.why = `stopped by ${sig}`; } stopChild(child); };
   const SIGNALS = ['SIGINT', 'SIGTERM', 'SIGHUP'];
   for (const sig of SIGNALS) process.on(sig, onSignal);
   try {
@@ -503,6 +526,45 @@ export async function runPlan(root, planPath, opts = {}) {
       return null;
     };
 
+    // One review session of base..HEAD, inside the budget. The driver records
+    // what it ends with, naming base, head and tree itself (the sandbox keeps
+    // the session out of .git/jig), and guards the repo after it as after any
+    // session: a review changes nothing.
+    const runReview = async (base, why) => {
+      const left = o.budget - report.spent;
+      const cap = Math.min(o.sliceBudget, left);
+      const rv = { base: short(base), why, verdict: null, findings: [], cost: null, charged: 0 };
+      report.reviews.push(rv);
+      if (cap < 0.05) { rv.error = `$${left.toFixed(2)} left, too little for a review`; return rv; }
+      frozen = protectedFiles(root, checks);
+      writeFileSync(settingsPath, JSON.stringify(sessionSettings(root, checksPath, frozen), null, 2) + '\n');
+      await setImmediate();
+      await setImmediate();
+      if (report.stop && report.stop !== 'shipped') return rv;
+      const head = headSha(root, { short: false });
+      // What a build session left uncommitted is not the review's doing.
+      const pre = git(root, ['status', '--porcelain']) ?? 'x';
+      say(`review (${why}): ${short(base)}..${short(head)}, up to $${cap.toFixed(2)}`);
+      const s = await session(root, sessionArgs(reviewPrompt(target, base), cap, o.model, settingsPath), o.timeoutMin * 60_000, (c) => { child = c; }, { JIG_RUN_REVIEW: '1' });
+      child = null;
+      const result = s.events.findLast((e) => e.type === 'result') ?? null;
+      rv.cost = typeof result?.total_cost_usd === 'number' ? result.total_cost_usd : s.started ? null : 0;
+      rv.charged = rv.cost ?? cap;
+      report.spent += rv.charged;
+      if (report.stop && report.stop !== 'shipped') return rv; // interrupted
+      const broke = guard('during the review', head);
+      if (broke) { stop(...broke); return rv; }
+      const post = git(root, ['status', '--porcelain']) ?? 'y';
+      if (post !== pre) { stop('review-wrote', `the review session changed the working tree (${post.trim().split('\n').filter((l) => !pre.split('\n').includes(l)).slice(0, 3).join('; ') || 'status changed'}); a review changes nothing`); return rv; }
+      const rec = reviewRecord(result?.result);
+      if (!rec) { rv.error = s.code !== 0 || !result ? `the review session failed (exit ${s.code})` : 'the review ended without a JIG-REVIEW record'; return rv; }
+      const saved = recordReview(root, { ...rec, base, head, tree: workTree(root) });
+      if (saved.error) { rv.error = `jig couldn't record it: ${saved.error}`; return rv; }
+      Object.assign(rv, { verdict: saved.record.verdict, findings: saved.record.findings, id: saved.record.id });
+      trust = trustedState(root); // the record just written
+      return rv;
+    };
+
     const atStart = guard('while the driver ran the checks at the start', state.head);
     if (atStart) stop(...atStart);
 
@@ -545,7 +607,7 @@ export async function runPlan(root, planPath, opts = {}) {
       const entry = {
         n: i + 1, session: result?.session_id ?? null, exit: s.code, ms: Date.now() - t0, cost, charged: cost ?? cap, turns: result?.num_turns ?? null,
         input: u.input_tokens ?? null, output: u.output_tokens ?? null, cacheRead: u.cache_read_input_tokens ?? null, cacheWrite: u.cache_creation_input_tokens ?? null,
-        commits: before === after ? 0 : Number(git(root, ['rev-list', '--count', `${before}..${after}`])?.trim() ?? 0), denials: den.list, verify: [],
+        commits: before === after ? 0 : Number(git(root, ['rev-list', '--count', `${before}..${after}`])?.trim() ?? 0), denials: den.list, sandboxed: den.sandboxed, verify: [],
       };
       report.slices.push(entry);
       report.spent += entry.charged;
@@ -578,6 +640,26 @@ export async function runPlan(root, planPath, opts = {}) {
       const same = prevFails ? [...fails].find(([id, why]) => prevFails.get(id) === why) : null;
       if (same) { stop('stuck', `${same[0]} failed the same way after sessions ${i} and ${i + 1}: ${same[1]}`); break; }
       prevFails = fails;
+      // A slice whose diff looks like it games the checks is reviewed now,
+      // not only at the end.
+      const signals = tamperSignals(root, before, diffFiles(root, before, after), plansDir(root), after);
+      if (signals.length) {
+        entry.tamper = [...new Set(signals.map((t) => t.signal))];
+        const rv = await runReview(before, `tamper signals in session ${i + 1}: ${entry.tamper.join(', ')}`);
+        if (report.stop) break;
+        if (rv.verdict !== 'ready') { stop('review', `the review of session ${i + 1} ${rv.verdict ? `returned ${rv.verdict}` : `didn't finish: ${rv.error}`}`); break; }
+      }
+    }
+    // The whole branch, reviewed once at the end of a run that shipped work.
+    // A verdict other than ready, or none, and the run exits 1.
+    if (report.stop === 'shipped' && headSha(root, { short: false }) !== start) {
+      // From where jig/<slug> left the branch the plan was approved on, so
+      // commits an earlier run left there unreviewed are covered too.
+      const fork = git(root, ['merge-base', from, 'HEAD'])?.trim() || start;
+      const rv = await runReview(fork, 'end of run');
+      if (report.stop === 'shipped' && rv.verdict !== 'ready') report.why += `; the end-of-run review ${rv.verdict ? `returned ${rv.verdict}` : `didn't finish: ${rv.error}`}`;
+      report.range = `${short(start)}..${short(headSha(root, { short: false }))}`;
+      return report.stop === 'shipped' && rv.verdict === 'ready' ? 0 : 1;
     }
     report.range = `${short(start)}..${short(headSha(root, { short: false }))}`;
     return report.stop === 'shipped' ? 0 : 1;
@@ -622,7 +704,13 @@ function markdown(r) {
       `- Cost ${money(s.cost)}${s.cost === null ? ` (charged the ${money(s.charged)} cap)` : ''}, ${s.turns ?? '?'} turns, ${Math.round(s.ms / 1000)} s, exit ${s.exit}, ${s.commits} commit${s.commits === 1 ? '' : 's'}`,
       `- Tokens: ${s.input ?? '?'} in, ${s.output ?? '?'} out, ${s.cacheRead ?? '?'} cache read, ${s.cacheWrite ?? '?'} cache write`,
       `- Verify: ${s.verify.length ? s.verify.map((v) => `${v.id} ${v.pass ? 'pass' : `FAIL (${v.why})`}`).join(', ') : 'not run'}`,
-      `- Denials: ${s.denials.length ? '' : 'none'}`, ...s.denials.map((d) => `  - ${d.tool}: \`${JSON.stringify(d.input).slice(0, 200)}\``), '');
+      `- Denials: ${s.denials.length ? '' : 'none'}`, ...s.denials.map((d) => `  - ${d.tool}: \`${JSON.stringify(d.input).slice(0, 200)}\`${d.why ? ` (${d.why.replace(/\s+/g, ' ').slice(0, 160)})` : ''}`),
+      ...(s.sandboxed?.length ? ['- Stopped by the sandbox:', ...s.sandboxed.map((d) => `  - ${d.tool ?? '?'}: \`${JSON.stringify(d.input ?? '').slice(0, 200)}\``)] : []),
+      ...(s.tamper ? [`- Tamper signals: ${s.tamper.join(', ')}`] : []), '');
+  }
+  for (const rv of r.reviews ?? []) {
+    lines.push(`### Review: ${rv.why}`, '', `- From ${rv.base}: ${rv.verdict ?? `no verdict (${rv.error})`}, cost ${money(rv.cost)}`,
+      ...rv.findings.map((f) => `  - ${f.severity} ${f.class}: ${f.title} (${f.file}${f.line ? `:${f.line}` : ''})`), '');
   }
   return lines.join('\n');
 }

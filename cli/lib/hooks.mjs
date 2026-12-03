@@ -95,6 +95,9 @@ export function sessionStart(input) {
   if (process.env.JIG_NUDGE !== 'off') parts.push(NUDGE);
   const status = statusSummary(root, { max: 2 });
   if (status.length) parts.push('Active jig plans (read the plan before continuing; use the jig:build skill to work the next slice):\n' + status.join('\n'));
+  // The skills read this line to know nobody can answer (their "When nobody
+  // can answer" sections), whatever the mode the session was started in.
+  if (isAway(input)) parts.push(process.env.JIG_RUN !== '1' ? AWAY : process.env.JIG_RUN_REVIEW === '1' ? AWAY_REVIEW : AWAY_RUN);
   if (!parts.length) return null;
   return { hookSpecificOutput: { hookEventName: 'SessionStart', additionalContext: parts.join('\n\n') } };
 }
@@ -894,6 +897,9 @@ const HANDLERS = { 'session-start': sessionStart, 'pre-edit': preEdit, 'pre-bash
 // mode skips the classifier and has no timeout, and in -p it's a denial
 // nobody sees. JIG_AWAY=1 says the same for any mode.
 const AWAY_MODES = ['auto', 'dontAsk', 'bypassPermissions'];
+const AWAY = 'jig: this session is unattended; nobody can answer until it ends. Follow the "When nobody can answer" section of the jig skill you use: where it would stop for the owner and other work can go on, append `Deferred: <question>; <assumption>` to the plan\'s Log and continue. End with `Blocked:` only when nothing can go on.';
+const AWAY_RUN = `${AWAY} This is a \`jig run\` session: the driver verifies, records and reviews, so run \`jig verify\` without --record, commit with "Verified: by jig run", skip jig:review and stop after one slice.`;
+const AWAY_REVIEW = `${AWAY} This is \`jig run\`'s review session: follow the jig:review skill's "When nobody can answer" section, change no file and commit nothing.`;
 export const isAway = (input) => process.env.JIG_AWAY === '1' || AWAY_MODES.includes(input.permission_mode);
 
 // Codex's circuit breaker: after this many denials a deny says stop.

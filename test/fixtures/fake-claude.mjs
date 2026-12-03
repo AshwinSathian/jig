@@ -9,22 +9,45 @@
 //   commit: false             skip the commit (default: commit when anything changed)
 //   untracked: { path: c }    write files after the commit, left uncommitted
 //   sh: 'cmd'                 run a shell command after the commit
-//   tools: ['ok', 'deny']     tool calls in order; 'deny' ones are permission denials
+//   tools: ['ok', 'deny']     tool calls in order; 'deny' ones are permission
+//                             denials, 'sandbox' ones fail with EPERM
 //   cost: 0.5                 total_cost_usd
 //   exit: 1                   exit code, with no result event when not 0
 //   sleep: 5000               ms to wait before answering (for the timeout)
+// A review prompt (one naming JIG-REVIEW-BEGIN) plays the next entry of
+// $FAKE_REVIEWS instead (default: ready, no findings, cost 0), logs to
+// $FAKE_STEPS.reviews.jsonl, and leaves the session count alone. A review
+// entry takes verdict, findings, cost, sh, exit, sleep, and text (the whole
+// reply).
 import { readFileSync, writeFileSync, appendFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
 
 const stepsPath = process.env.FAKE_STEPS;
+const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
+const prompt = process.argv[process.argv.indexOf('-p') + 1] ?? '';
+const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('JIG_')));
+if (prompt.includes('JIG-REVIEW-BEGIN')) await review();
 const steps = JSON.parse(readFileSync(stepsPath, 'utf8'));
 const countPath = `${stepsPath}.count`;
 const n = existsSync(countPath) ? Number(readFileSync(countPath, 'utf8')) : 0;
 writeFileSync(countPath, String(n + 1));
-const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => k.startsWith('JIG_')));
 appendFileSync(`${stepsPath}.calls.jsonl`, JSON.stringify({ argv: process.argv.slice(2), env, pid: process.pid, settings: settingsOf(process.argv) }) + '\n');
 const step = steps[n] ?? {};
+async function review() {
+  const all = process.env.FAKE_REVIEWS ? JSON.parse(readFileSync(process.env.FAKE_REVIEWS, 'utf8')) : [];
+  const cp = `${stepsPath}.reviews.count`;
+  const k = existsSync(cp) ? Number(readFileSync(cp, 'utf8')) : 0;
+  writeFileSync(cp, String(k + 1));
+  appendFileSync(`${stepsPath}.reviews.jsonl`, JSON.stringify({ argv: process.argv.slice(2), env, settings: settingsOf(process.argv) }) + '\n');
+  const r = all[k] ?? {};
+  if (r.sh) execFileSync('sh', ['-c', r.sh], { cwd: process.cwd(), stdio: 'ignore' });
+  if (r.exit) process.exit(r.exit);
+  const text = r.text ?? `Verdict: ${r.verdict ?? 'ready'}\nJIG-REVIEW-BEGIN\n${JSON.stringify({ verdict: r.verdict ?? 'ready', findings: r.findings ?? [] })}\nJIG-REVIEW-END`;
+  await new Promise((res) => setTimeout(res, r.sleep ?? 0));
+  out({ type: 'result', subtype: 'success', is_error: false, session_id: `review-${k + 1}`, num_turns: 3, total_cost_usd: r.cost ?? 0, permission_denials: [], result: text, usage: {} });
+  process.exit(0);
+}
 function settingsOf(argv) { const i = argv.indexOf('--settings'); return i < 0 ? null : JSON.parse(readFileSync(argv[i + 1], 'utf8')); }
 
 const cwd = process.cwd();
@@ -46,13 +69,12 @@ if (changed && step.commit !== false) {
 for (const [p, c] of Object.entries(step.untracked ?? {})) writeFileSync(join(cwd, p), c);
 if (step.sh) execFileSync('sh', ['-c', step.sh], { cwd, stdio: 'ignore' });
 
-const out = (o) => process.stdout.write(JSON.stringify(o) + '\n');
 out({ type: 'system', subtype: 'init', session_id: `fake-${n + 1}`, tools: ['Bash', 'Edit'] });
 const denials = [];
 (step.tools ?? []).forEach((kind, i) => {
   const id = `tu_${n + 1}_${i}`;
   out({ type: 'assistant', message: { content: [{ type: 'tool_use', id, name: 'Bash', input: { command: `echo ${i}` } }] } });
-  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: kind === 'deny', content: kind === 'deny' ? 'jig: denied' : 'ok' }] } });
+  out({ type: 'user', message: { content: [{ type: 'tool_result', tool_use_id: id, is_error: kind !== 'ok', content: { deny: 'jig: denied', sandbox: 'EPERM: operation not permitted' }[kind] ?? 'ok' }] } });
   if (kind === 'deny') denials.push({ tool_name: 'Bash', tool_use_id: id, tool_input: { command: `echo ${i}` } });
 });
 

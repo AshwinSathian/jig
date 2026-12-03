@@ -2,6 +2,20 @@
   "version": 1,
   "checks": [
     {
+      "id": "C12",
+      "slice": "S7",
+      "kind": "acceptance",
+      "cmd": "node --test test/run-review.test.mjs",
+      "expect": {
+        "exit": 0
+      },
+      "timeout_s": 120,
+      "fast": true,
+      "protects": [
+        "test/run-review.test.mjs"
+      ]
+    },
+    {
       "id": "C1",
       "slice": "S1",
       "kind": "acceptance",
