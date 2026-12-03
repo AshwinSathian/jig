@@ -7,7 +7,7 @@
 // already exists, and with only package registries on the network. Every run
 // writes a report to .git/jig/runs/ and notifies the owner.
 import { spawn, spawnSync } from 'node:child_process';
-import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync } from 'node:fs';
+import { readFileSync, writeFileSync, appendFileSync, existsSync, mkdirSync, mkdtempSync, rmSync, symlinkSync, readdirSync, statSync, lstatSync, readlinkSync } from 'node:fs';
 import { join, relative, basename, dirname, delimiter } from 'node:path';
 import { tmpdir } from 'node:os';
 import { createHash } from 'node:crypto';
@@ -48,6 +48,40 @@ const CACHES = ['~/.npm', '~/.cache/pip', '~/Library/Caches/pip', '~/.cache/yarn
 // ponytail: top level only; a monorepo's nested node_modules get installed
 // state from the root one or fail the check, and need a list if they do.
 const DEPS = ['node_modules', '.venv', 'venv', 'vendor'];
+// A session can write those dirs (installs need to), so one could patch a
+// test runner there. Each is fingerprinted when the run starts; one that
+// differs later isn't linked: node_modules is installed afresh from the
+// committed lockfile, the rest stop the run. --ignore-scripts because this
+// install runs outside the sandbox, from a lockfile the agent could edit.
+// ponytail: a package that needs its install script fails its checks
+// instead; run its script in the session and commit what it builds.
+const INSTALL = [
+  ['package-lock.json', 'npm ci --ignore-scripts --no-audit --no-fund'],
+  ['npm-shrinkwrap.json', 'npm ci --ignore-scripts --no-audit --no-fund'],
+  ['pnpm-lock.yaml', 'pnpm install --frozen-lockfile --ignore-scripts'],
+  ['yarn.lock', 'yarn install --frozen-lockfile --ignore-scripts'],
+  ['bun.lock', 'bun install --frozen-lockfile --ignore-scripts'],
+  ['bun.lockb', 'bun install --frozen-lockfile --ignore-scripts'],
+];
+// Every file under each dependency dir, by path and bytes (a link by target).
+// ponytail: reads every byte (seconds on a large node_modules) at the start
+// and once per verify; keep a size+mtime index if that shows in run time.
+function depsState(root) {
+  const out = new Map();
+  for (const d of DEPS) {
+    const base = join(root, d);
+    if (!existsSync(base)) continue;
+    const h = createHash('sha256');
+    for (const f of readdirSync(base, { recursive: true }).sort()) {
+      const p = join(base, f);
+      const st = lstatSync(p);
+      if (st.isSymbolicLink()) h.update(`${f}\0l\0${readlinkSync(p)}\0`);
+      else if (st.isFile()) h.update(`${f}\0f\0`).update(readFileSync(p)).update('\0');
+    }
+    out.set(d, h.digest('hex'));
+  }
+  return out;
+}
 
 // Why the sandbox can't run here, or null. Only macOS and Linux have it, and
 // Linux needs bubblewrap and socat.
@@ -99,7 +133,10 @@ function remoteRefs(root) {
 // session. No push, merge or branch switch by name; the network allowlist
 // stops a script that tries.
 export function sessionSettings(root, checksPath, frozen) {
-  const files = [...(existsSync(checksPath) ? [checksPath] : []), ...[...frozen.keys()].map((f) => join(root, f))];
+  // Also what runs outside the sandbox later: git's config and hooks (the
+  // driver's own git calls would run what they name) and the project's
+  // .claude settings (a hook there runs unsandboxed in the next session).
+  const files = [...(existsSync(checksPath) ? [checksPath] : []), ...[...frozen.keys()].map((f) => join(root, f)), ...trustedPaths(root)];
   const state = stateDir(root);
   return {
     sandbox: {
@@ -114,18 +151,47 @@ export function sessionSettings(root, checksPath, frozen) {
   };
 }
 
+// Paths a session must not write because something outside the sandbox
+// executes them: git's config and hooks, and the project's Claude settings.
+function trustedPaths(root) {
+  const common = git(root, ['rev-parse', '--path-format=absolute', '--git-common-dir'])?.trim() || join(root, '.git');
+  return [join(common, 'config'), join(common, 'hooks'), join(root, '.claude')];
+}
+
+// A fingerprint of those paths and of jig's own records, so a change made
+// where the sandbox doesn't reach (agent code that a check runs) is seen
+// before the driver runs git again or trusts the evidence file.
+function trustedState(root) {
+  const state = stateDir(root);
+  const files = [...trustedPaths(root), join(state, 'evidence.jsonl'), join(state, 'reviews.jsonl')].flatMap((p) => {
+    try { return statSync(p).isDirectory() ? readdirSync(p, { recursive: true }).map((f) => join(p, f)).filter((f) => statSync(f).isFile()).sort() : [p]; } catch { return []; }
+  });
+  return new Map(files.map((f) => [relative(root, f), fileHash(f)]));
+}
+const stateDiff = (a, b) => [...new Set([...a.keys(), ...b.keys()])].filter((k) => a.get(k) !== b.get(k));
+
 // The given checks, run on a throwaway worktree of HEAD: the committed work,
 // not whatever the session left uncommitted, and away from the files the
 // driver compares afterwards.
-function worktreeVerify(root, checks) {
+function worktreeVerify(root, checks, depsAtStart) {
   const dir = mkdtempSync(join(tmpdir(), 'jig-verify-'));
   try {
     const head = headSha(root, { short: false });
     if (git(root, ['worktree', 'add', '-q', '--detach', dir, head]) === null) return { error: 'could not make a worktree of HEAD to run the checks in' };
     // The tree the evidence names: HEAD's, before the links go in.
     const tree = workTree(dir);
-    for (const d of DEPS) if (existsSync(join(root, d)) && !existsSync(join(dir, d))) symlinkSync(join(root, d), join(dir, d));
-    return { results: checks.map((c) => runCheck(dir, c)), tree, head };
+    const now = depsState(root);
+    const notes = [];
+    for (const d of DEPS) {
+      if (!existsSync(join(root, d)) || existsSync(join(dir, d))) continue;
+      if (now.get(d) === depsAtStart.get(d)) { symlinkSync(join(root, d), join(dir, d)); continue; }
+      const inst = d === 'node_modules' && INSTALL.find(([lock]) => existsSync(join(dir, lock)));
+      if (!inst) return { error: `${d} changed since the run started and jig run can only reinstall node_modules from a lockfile; ${d === 'node_modules' ? 'commit a lockfile' : 'the checks would run on what the session left there'}`, deps: true };
+      const r = spawnSync(inst[1], { cwd: dir, shell: true, encoding: 'utf8', timeout: 600_000, env: { ...process.env, YARN_ENABLE_SCRIPTS: '0' } });
+      if (r.status !== 0) return { error: `${d} changed since the run started, and \`${inst[1]}\` from the committed ${inst[0]} failed: ${(r.stderr || r.stdout || r.error?.message || '').trim().split('\n').pop()}`, deps: true };
+      notes.push(`${d} changed since the run started, so the checks ran on a fresh \`${inst[1]}\``);
+    }
+    return { results: checks.map((c) => runCheck(dir, c)), tree, head, notes };
   } finally {
     git(root, ['worktree', 'remove', '--force', dir]);
     rmSync(dir, { recursive: true, force: true });
@@ -159,15 +225,15 @@ function defaultBranch(root) {
 // ships when every slice not dropped before the run is done and those checks
 // all pass: a slice the agent drops itself doesn't count as finished (the
 // run stops on that), so its checks can't be skipped that way.
-function driverVerify(root, planPath, wanted, current, checks) {
+function driverVerify(root, planPath, wanted, current, checks, depsAtStart) {
   if (!checks.length) return { error: `${relative(root, planPath)} has no checks for jig run to verify`, results: [], raw: [], shipped: false };
   const done = new Set(readPlan(planPath).slices.filter((s) => s.state === 'done').map((s) => s.id));
   const chosen = checks.filter((c) => done.has(c.slice) || c.slice === current);
-  const res = chosen.length ? worktreeVerify(root, chosen) : { results: [] };
-  if (res.error) return { error: res.error, results: [], raw: [], shipped: false };
+  const res = chosen.length ? worktreeVerify(root, chosen, depsAtStart) : { results: [] };
+  if (res.error) return { error: res.error, deps: res.deps, results: [], raw: [], shipped: false };
   const results = res.results.map(({ id, pass, why }) => ({ id, pass, ...(pass ? {} : { why }) }));
   const finished = wanted.length > 0 && wanted.every((id) => done.has(id));
-  return { results, raw: res.results, tree: res.tree, head: res.head, shipped: finished && results.every((r) => r.pass) };
+  return { results, raw: res.results, tree: res.tree, head: res.head, notes: res.notes ?? [], shipped: finished && results.every((r) => r.pass) };
 }
 
 // The evidence record and Log line for a driver verify, written by the
@@ -339,14 +405,19 @@ export async function runPlan(root, planPath, opts = {}) {
     // Frozen before the first verify too: the checks run code from the
     // branch, which on a reused jig/<slug> an earlier run wrote.
     frozen = protectedFiles(root, checks);
-    let state = driverVerify(root, planPath, wanted, null, checks);
+    const depsAtStart = depsState(root);
+    let state = driverVerify(root, planPath, wanted, null, checks, depsAtStart);
     let prevFails = null;
     const stop = (s, why) => { report.stop = s; report.why = why; };
     // What a session, or the agent's code that a check runs, can't change:
     // the checks (on disk and committed), each frozen protected file, the
     // branch, the default branch and every remote. Run after the session and
     // again after the driver's verify.
+    let trust = trustedState(root);
     const guard = (when, verified = null) => {
+      // First: before any git call below could run what a changed config names.
+      const odd = stateDiff(trust, trustedState(root));
+      if (odd.length) return ['trusted-changed', `${odd.slice(0, 5).join(', ')} changed ${when}; git config and hooks, .claude settings and jig's records are never changed under jig run`];
       // Check code can commit too: the commit the checks ran on must still be HEAD.
       if (verified && headSha(root, { short: false }) !== verified) return ['head-moved', `HEAD moved from ${short(verified)} ${when}, so the checks didn't run on what the branch now holds`];
       if (JSON.stringify(checkSet(planPath)) !== checksAtStart || JSON.stringify(checksAt(root, 'HEAD', rel, checksPath)) !== checksAtStart) return ['checks-changed', `the checks changed ${when}; the run's checks are fixed when it starts`];
@@ -356,8 +427,7 @@ export async function runPlan(root, planPath, opts = {}) {
       if (mainSha && git(root, ['rev-parse', '-q', '--verify', `refs/heads/${main}`])?.trim() !== mainSha) return ['default-moved', `${main} moved ${when}; jig run never commits there`];
       for (const [r, now] of remoteRefs(root)) {
         const was = remotesAtStart.get(r);
-        if (was === undefined) return ['remote-moved', `remote ${r} was added ${when}; jig run never pushes`];
-        if (was === null) continue;
+        if (was === undefined || was === null) continue; // a new remote changed .git/config, caught above
         if (now === null) { report.notes.push(`${r} couldn't be reached ${when}, so its refs weren't compared`); continue; }
         if (now !== was) return ['remote-moved', `refs on ${r} changed ${when}: ${refDiff(was, now)}; jig run never pushes, so this run or someone else moved them`];
       }
@@ -368,7 +438,7 @@ export async function runPlan(root, planPath, opts = {}) {
     if (atStart) stop(...atStart);
 
     for (let i = 0; !report.stop; i++) {
-      if (state.error) { stop('verify-error', state.error); break; }
+      if (state.error) { stop(state.deps ? 'deps-changed' : 'verify-error', state.error); break; }
       if (state.shipped) { stop('shipped', 'every slice is done and the driver\'s checks pass'); break; }
       if (i >= o.maxSlices) { stop('max-slices', `ran ${o.maxSlices} sessions (--max-slices)`); break; }
       const left = o.budget - report.spent;
@@ -428,11 +498,13 @@ export async function runPlan(root, planPath, opts = {}) {
       const now = new Map(readPlan(planPath).slices.map((x) => [x.id, x.state]));
       const lost = wanted.filter((id) => !now.has(id) || now.get(id) === 'dropped');
       if (lost.length) { stop('plan-changed', `session ${i + 1} dropped or removed ${lost.join(', ')}; only the owner drops a slice`); break; }
-      state = driverVerify(root, planPath, wanted, working, checks);
+      state = driverVerify(root, planPath, wanted, working, checks, depsAtStart);
+      report.notes.push(...state.notes ?? []);
       entry.verify = state.results;
       const after2 = guard(`while the driver ran the checks after session ${i + 1}`, state.head);
       if (after2) { stop(...after2); break; }
       if (state.raw.length) logBefore.add(recordVerify(root, planPath, working ?? 'all', checks, state.raw, state.tree, state.head));
+      trust = trustedState(root); // the driver's own evidence record
       const fails = new Map(state.results.filter((r) => !r.pass).map((r) => [r.id, r.why]));
       const same = prevFails ? [...fails].find(([id, why]) => prevFails.get(id) === why) : null;
       if (same) { stop('stuck', `${same[0]} failed the same way after sessions ${i} and ${i + 1}: ${same[1]}`); break; }

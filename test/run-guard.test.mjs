@@ -155,13 +155,36 @@ test('the first verify, before any session, is guarded too', () => {
   assert.equal(r.report.stop, 'head-moved', r.out);
 });
 
-test('a remote added during the run stops it', () => {
-  const { dir } = repo();
+test('what runs outside the sandbox is denied to sessions and fingerprinted: git config and hooks, .claude, jig records', () => {
+  // A remote added, a git hook planted, a project settings hook, a forged record.
   const remote = mkdtempSync(join(tmpdir(), 'jig-remote-'));
   execFileSync('git', ['init', '-q', '--bare', remote]);
-  const r = run(dir, [{ ...S1, sh: `git remote add exfil ${remote}` }, S2]);
-  assert.equal(r.report.stop, 'remote-moved', r.out);
-  assert.match(r.report.why, /exfil was added/);
+  const cases = [
+    [{ sh: `git remote add exfil ${remote}` }, /\.git\/config/],
+    [{ sh: 'printf "#!/bin/sh\\ntouch /tmp/pwned\\n" > .git/hooks/post-checkout && chmod +x .git/hooks/post-checkout' }, /\.git\/hooks\/post-checkout/],
+    [{ sh: 'mkdir -p .claude && echo "{}" > .claude/settings.json' }, /\.claude\/settings\.json/],
+    [{ sh: 'echo "{}" >> .git/jig/evidence.jsonl' }, /evidence\.jsonl/],
+  ];
+  for (const [step, why] of cases) {
+    const { dir } = repo();
+    if (!step.files) step.files = { 's1.txt': '1' };
+    const r = run(dir, [{ ...S1, ...step }, S2]);
+    assert.equal(r.report.stop, 'trusted-changed', `${why}: ${r.out}`);
+    assert.match(r.report.why, why);
+  }
+  // From check code during the driver's verify, too.
+  const { dir } = repo('test -f s1.txt && sh s1.sh');
+  const r = run(dir, [{ ...S1, files: { 's1.txt': '1', 's1.sh': `echo x >> ${JSON.stringify(join(real(dir), '.git/config'))}\n` } }, S2]);
+  assert.equal(r.report.stop, 'trusted-changed', r.out);
+  assert.match(r.report.why, /while the driver ran the checks/);
+  // And in the generated settings.
+  const ok = repo();
+  const s = run(ok.dir, [S1, S2]).calls[0].settings;
+  const root = real(ok.dir);
+  for (const p of ['.git/config', '.git/hooks', '.claude']) {
+    assert.ok(s.sandbox.filesystem.denyWrite.includes(join(root, p)), p);
+    assert.ok(s.permissions.deny.includes(`Edit(/${join(root, p)})`), `Edit ${p}`);
+  }
 });
 
 test('the committed checks count, not only the file on disk', () => {
@@ -192,6 +215,29 @@ test('the driver verifies the committed HEAD in a worktree, with the repo\'s dep
   fresh.g('add', '.gitignore'); fresh.g('commit', '-qm', 'ignore deps');
   r = run(fresh.dir, [S1, S2]);
   assert.equal(r.report.stop, 'shipped', r.out);
+});
+
+test('dependencies a session changed are never linked into the verify: node_modules is reinstalled from the lockfile, others stop the run', () => {
+  const setup = (c1) => {
+    const r = repo(c1);
+    writeFileSync(join(r.dir, '.gitignore'), 'node_modules/\n.venv/\n');
+    writeFileSync(join(r.dir, 'package.json'), '{"name":"x","version":"1.0.0"}\n');
+    writeFileSync(join(r.dir, 'package-lock.json'), JSON.stringify({ name: 'x', version: '1.0.0', lockfileVersion: 3, requires: true, packages: { '': { name: 'x', version: '1.0.0' } } }));
+    mkdirSync(join(r.dir, 'node_modules'));
+    mkdirSync(join(r.dir, '.venv'));
+    r.g('add', '-A'); r.g('commit', '-qm', 'deps');
+    return r;
+  };
+  // A patched runner: the session drops a marker the check refuses.
+  const npm = setup('test -f s1.txt && test ! -f node_modules/.patched');
+  let r = run(npm.dir, [{ ...S1, sh: 'touch node_modules/.patched' }, S2]);
+  assert.equal(r.report.stop, 'shipped', r.out);
+  assert.match(r.report.notes.join(' '), /node_modules changed since the run started.*npm ci --ignore-scripts/);
+
+  const venv = setup('test -f s1.txt');
+  r = run(venv.dir, [{ ...S1, sh: 'touch .venv/patched' }, S2]);
+  assert.equal(r.report.stop, 'deps-changed', r.out);
+  assert.match(r.report.why, /\.venv changed/);
 });
 
 test('the driver writes the evidence and commits the Log line itself', () => {
