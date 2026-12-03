@@ -1,7 +1,7 @@
 # Away mode: jig that keeps working when the owner isn't there
 
 Status: building · Tier: full · Baseline: f703303 · Updated: 2026-12-03
-Now: S8 next.
+Now: every slice done; 2.8.0 is ready to release once the owner approves the push. Status stays building until the owner's week of auto sessions (`node evals/prompt-audit.mjs --days 7`), the last Done-when item.
 
 ## Outcome
 In auto, dontAsk and bypassPermissions modes, no jig hook returns `ask`. A guarded action is denied, the agent logs `Deferred: <question; assumption it proceeded on>` and carries on, and the owner answers all deferred questions in one sitting. `jig run <plan>` builds an approved plan one fresh headless session per slice on a local `jig/<slug>` branch. Each session runs in Claude Code's sandbox with no MCP tools and only package registries on the network, so the agent can't rewrite an existing protected test, the checks, jig's evidence or another branch from inside the session. The driver checks every slice itself, in a separate worktree, and re-checks those files and refs afterwards and stops on a real stop condition or a cap, then writes one run report and notifies the owner.
@@ -83,9 +83,9 @@ Goal: the skills decision, decision 7 and the reviewer's cheat list, then the e2
 Touch: `skills/build/SKILL.md`, `skills/plan/SKILL.md`, `skills/review/SKILL.md`, `agents/jig-reviewer.md`, `evals/away-live.mjs (new)`, `cli/lib/hooks.mjs`, `cli/lib/run.mjs`, `test/fixtures/fake-claude.mjs`, `test/run-review.test.mjs (new)`, `docs/plans/away-mode/checks.json`
 Checks: C7, C12
 
-### S8: Docs and release [todo]
+### S8: Docs and release [done]
 Goal: README covers away mode, `jig run`, gates by mode, the sandbox it needs and the cooldown advice; CHANGELOG, version, release; update the portfolio post's jig numbers.
-Touch: `README.md`, `SECURITY.md`, `CHANGELOG.md`, `package.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `cli/jig.mjs`
+Touch: `README.md`, `SECURITY.md`, `CHANGELOG.md`, `package.json`, `.claude-plugin/plugin.json`, `.claude-plugin/marketplace.json`, `cli/jig.mjs`, `skills/plan/SKILL.md`, `evals/results/away-live-2026-12-04.json (new)`
 Checks: C8, C9
 
 ## Log
@@ -150,3 +150,7 @@ Checks: C8, C9
 - 2026-12-04 01:33: jig verify S7: C12 pass; C7 pass
 - 2026-12-04: S7 follow-up from an automated security review of 323efac. The fallback to an earlier message could take a block from a subagent's message or from a session that failed. The driver now reads a record only from a session that succeeded, from its final reply or, when that is empty, from its own last text message; subagent messages (with a parent_tool_use_id) never count.
 - 2026-12-04 01:49: jig verify S7: C12 pass; C7 pass
+- 2026-12-04 02:00: jig verify S8: C8 pass; C9 pass
+- 2026-12-04 02:06: jig verify S8: C8 pass; C9 pass
+- 2026-12-04: S8 done. README gains an Away mode section (gates by mode, Deferred and the breaker, the Packages: field, the release-age cooldown, and jig run: sandbox settings and platforms, what the driver checks, its stops, review, report and notification, and the live eval's costs); the hooks table, CLI list, doctor sample (D8 now shows) and Limits are updated, and Limits names jig run's edges (checks run unsandboxed, install scripts, non-npm lockfiles, merged sandbox settings, busy remotes). SECURITY.md lists what jig run runs inside and outside the sandbox. CHANGELOG 2.8.0; version 2.8.0 in package.json, plugin.json, marketplace.json and the CLI. evals/results/away-live-2026-12-04.json keeps the 11 live runs the cost ranges come from. The portfolio post and project page are updated on a local branch (content/jig-2.8). Review: round 1 fix first (2 Important: non-npm reinstalls misstated, SECURITY.md missing ls-remote and installs; 5 Nits), round 2 ready with 2 Nits (the runs' review verdicts, raw outputs kept); all fixed. The plan skill's unattended rule moved into a "When nobody can answer" section, which the session-start text points at; Touch widened for it and the results file. Not done here: the release itself and the portfolio deploy wait for the owner.
+- 2026-12-04 02:09: jig verify S8: C8 pass; C9 pass

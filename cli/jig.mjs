@@ -8,7 +8,7 @@ import { statusSummary, draftSummary, findPlans, activePlans, doingSlice, plansD
 import { verifyPlan, changedNote, trailer } from './lib/verify.mjs';
 import { repoRoot } from './lib/git.mjs';
 
-const VERSION = '2.7.1';
+const VERSION = '2.8.0';
 const HELP = `jig ${VERSION}
 
 Usage:
@@ -27,7 +27,8 @@ Usage:
   jig run [PLAN.md] [--budget 10] [--max-slices 5] [--slice-budget <usd>] [--timeout <min>] [--model <m>] [--dry-run]
                                          Build an approved plan unattended: one headless claude session per
                                          slice on jig/<slug>, checked by jig after each; stops when it ships,
-                                         blocks, stalls or hits a cap, then writes .git/jig/runs/<time>.md.
+                                         blocks, stalls or hits a cap, reviews the branch when it ships,
+                                         then writes .git/jig/runs/<time>.md.
                                          Spends money: --budget is the total cap in USD
   jig observe                            What observed gates would have asked or blocked (.git/jig/observe.jsonl)
   jig hook <session-start|pre-edit|pre-bash|stop>   Hook entry points (read JSON on stdin)
