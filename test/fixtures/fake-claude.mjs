@@ -18,7 +18,9 @@
 // $FAKE_REVIEWS instead (default: ready, no findings, cost 0), logs to
 // $FAKE_STEPS.reviews.jsonl, and leaves the session count alone. A review
 // entry takes verdict, findings, cost, sh, exit, sleep, text (the whole
-// reply), and early (the reply comes as an earlier message, the result empty).
+// reply), early (the reply comes as an earlier message, the result empty),
+// sub (a subagent's message, with a parent_tool_use_id, holds the reply), and
+// subtype (the result's, e.g. error_max_budget_usd).
 import { readFileSync, writeFileSync, appendFileSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { execFileSync } from 'node:child_process';
@@ -45,8 +47,8 @@ async function review() {
   if (r.exit) process.exit(r.exit);
   const text = r.text ?? `Verdict: ${r.verdict ?? 'ready'}\nJIG-REVIEW-BEGIN\n${JSON.stringify({ verdict: r.verdict ?? 'ready', findings: r.findings ?? [] })}\nJIG-REVIEW-END`;
   await new Promise((res) => setTimeout(res, r.sleep ?? 0));
-  if (r.early) out({ type: 'assistant', message: { content: [{ type: 'text', text }] } });
-  out({ type: 'result', subtype: 'success', is_error: false, session_id: `review-${k + 1}`, num_turns: 3, total_cost_usd: r.cost ?? 0, permission_denials: [], result: r.early ? '' : text, usage: {} });
+  if (r.early || r.sub) out({ type: 'assistant', ...(r.sub ? { parent_tool_use_id: 'tu_agent' } : {}), message: { content: [{ type: 'text', text }] } });
+  out({ type: 'result', subtype: r.subtype ?? 'success', is_error: Boolean(r.subtype), session_id: `review-${k + 1}`, num_turns: 3, total_cost_usd: r.cost ?? 0, permission_denials: [], result: r.early || r.sub ? '' : text, usage: {} });
   process.exit(0);
 }
 function settingsOf(argv) { const i = argv.indexOf('--settings'); return i < 0 ? null : JSON.parse(readFileSync(argv[i + 1], 'utf8')); }

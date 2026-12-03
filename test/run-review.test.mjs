@@ -90,6 +90,17 @@ test('a review whose record came in an earlier message, with an empty final repl
   const r = run(dir, [S1, S2], [{ early: true, verdict: 'fix first', findings: [FINDING] }]);
   assert.equal(r.report.reviews[0].verdict, 'fix first', r.out);
   assert.equal(r.records.length, 1);
+  // A subagent's message is not the session's reply.
+  const { dir: d2 } = repo();
+  const sub = run(d2, [S1, S2], [{ sub: true }]);
+  assert.equal(sub.status, 1);
+  assert.match(sub.report.why, /without a JIG-REVIEW record/);
+  assert.equal(sub.records.length, 0);
+  // Nor is a block from a session that failed, say on its budget.
+  const { dir: d3 } = repo();
+  const broke = run(d3, [S1, S2], [{ early: true, subtype: 'error_max_budget_usd' }]);
+  assert.match(broke.report.why, /review session failed .*error_max_budget_usd/);
+  assert.equal(broke.records.length, 0);
 });
 
 test('an end-of-run review that is not ready exits 1 and lists its findings', () => {

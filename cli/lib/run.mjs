@@ -559,11 +559,15 @@ export async function runPlan(root, planPath, opts = {}) {
       const broke = guard('during the review', head);
       if (broke) { stop(...broke); return rv; }
       if (snap() !== pre) { stop('review-wrote', 'the review session changed the working tree; a review changes nothing'); return rv; }
-      // The block can end an earlier message when the session kept on with
-      // a tool call (seen live: an empty final reply); the last one counts.
-      const texts = s.events.flatMap((e) => (e.type === 'assistant' ? (e.message?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text) : []));
-      const rec = reviewRecord([result?.result, ...texts.reverse()].find((t) => t?.includes('JIG-REVIEW-BEGIN')));
-      if (!rec) { rv.error = s.code !== 0 || !result ? `the review session failed (exit ${s.code})` : 'the review ended without a JIG-REVIEW record'; rv.reply = String(result?.result || texts[0] || '').slice(-600); rv.subtype = result?.subtype; return rv; }
+      // Only a session that succeeded. Its final reply holds the block, or,
+      // when that reply is empty (seen live: the block, then a tool call),
+      // the session's own last text message does; a subagent's (one with a
+      // parent_tool_use_id) never counts.
+      const ok = s.code === 0 && !s.timedOut && result?.subtype === 'success' && !result.is_error;
+      const own = s.events.filter((e) => e.type === 'assistant' && !e.parent_tool_use_id).flatMap((e) => (e.message?.content ?? []).filter((c) => c.type === 'text').map((c) => c.text));
+      const reply = String(result?.result ?? '').trim() ? result.result : own.at(-1);
+      const rec = ok ? reviewRecord(reply) : null;
+      if (!rec) { rv.error = !ok ? `the review session failed (exit ${s.code}${result?.subtype ? `, ${result.subtype}` : ''})` : 'the review ended without a JIG-REVIEW record'; rv.reply = String(reply ?? '').slice(-600); return rv; }
       const saved = recordReview(root, { ...rec, base, head, tree: workTree(root) });
       if (saved.error) { rv.error = `jig couldn't record it: ${saved.error}`; return rv; }
       Object.assign(rv, { verdict: saved.record.verdict, findings: saved.record.findings, id: saved.record.id });
