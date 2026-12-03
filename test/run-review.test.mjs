@@ -247,10 +247,11 @@ test('the review session is told it is the review, not a build session', () => {
 test('the end-of-run review covers commits an earlier run left on jig/<slug>', () => {
   const { dir } = repo();
   const start = git(dir, 'rev-parse', 'HEAD');
+  const home = git(dir, 'branch', '--show-current'); // main or master, by git's default
   const first = run(dir, [S1], [], ['--max-slices', '1']);
   assert.equal(first.report.stop, 'max-slices');
   assert.equal(first.reviewCalls.length, 0);
-  git(dir, 'switch', '-q', 'main');
+  git(dir, 'switch', '-q', home);
   const second = run(dir, [S2]);
   assert.equal(second.status, 0, second.out);
   assert.equal(second.records[0].base, start, 'from where jig/demo left main, not where run 2 started');
