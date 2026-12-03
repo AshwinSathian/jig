@@ -161,7 +161,25 @@ function trustedPaths(root) {
 // Package-manager config the driver's reinstall would obey: each can run
 // code (yarnPath, a pnpmfile, npm's git or script-shell) or redirect where
 // packages come from.
-const PM_CONFIG = ['.npmrc', '.yarnrc', '.yarnrc.yml', '.yarn/releases', '.yarn/plugins', '.pnpmfile.cjs', 'bunfig.toml'];
+const PM_CONFIG = ['.npmrc', '.yarnrc', '.yarnrc.yml', '.yarn/releases', '.yarn/plugins', '.pnpmfile.cjs', '.pnpmfile.mjs', 'pnpm-workspace.yaml', 'bunfig.toml'];
+// A lockfile key the install may write: nested node_modules paths only, each
+// segment a plain package name, so nothing lands outside node_modules.
+const LOCK_KEY = /^(?:node_modules\/(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*\/)*node_modules\/(?:@[a-z0-9][\w.-]*\/)?[a-z0-9][\w.-]*$/i;
+const DEP_FIELDS = ['dependencies', 'devDependencies', 'optionalDependencies', 'peerDependencies'];
+
+// Why package.json at HEAD can't be installed from, or null: dependencies
+// may only be added; every other field (packageManager, overrides,
+// workspaces, scripts...) must be as the run started.
+export function packageJsonProblem(startText, headText) {
+  let a; let b;
+  try { a = startText ? JSON.parse(startText) : {}; b = headText ? JSON.parse(headText) : {}; } catch (e) { return `package.json doesn't parse (${e.message})`; }
+  const rest = (o) => JSON.stringify(Object.fromEntries(Object.entries(o).filter(([k]) => !DEP_FIELDS.includes(k)).sort()));
+  if (rest(a) !== rest(b)) return 'package.json changed outside its dependency lists since the run started';
+  for (const f of DEP_FIELDS) {
+    for (const [name, spec] of Object.entries(a[f] ?? {})) if (b[f]?.[name] !== spec) return `${f}.${name} changed in package.json since the run started`;
+  }
+  return null;
+}
 
 // Why an npm lockfile at HEAD can't be installed by the driver, or null:
 // every package the run started with must be unchanged, and a new one must
@@ -174,13 +192,16 @@ export function npmLockProblem(startText, headText) {
   const same = (x, y) => ['version', 'resolved', 'integrity', 'link', 'inBundle', 'name'].every((k) => x?.[k] === y?.[k]);
   for (const [k, v] of Object.entries(b.packages)) {
     if (k === '') continue;
+    if (!LOCK_KEY.test(k) || k.split('/').some((x) => x === '.' || x === '..')) return `${k} isn't a node_modules path the lockfile may install to`;
     const old = a.packages?.[k];
     if (old) { if (!same(old, v)) return `${k} changed in the lockfile since the run started`; continue; }
     if (v.link) return `${k} is a new linked package`;
     if (v.inBundle) return `${k} is a new bundled package, which the lockfile can't vouch for`;
-    // The tarball must be this entry's own package and version: the key's
-    // last node_modules/ segment, or the real name of an alias.
-    const name = v.name ?? k.slice(k.lastIndexOf('node_modules/') + 'node_modules/'.length);
+    // The tarball must be this entry's own package and version, named by the
+    // key's last node_modules/ segment. A new alias isn't allowed: its name
+    // field would let any key install any package.
+    if (v.name !== undefined) return `${k} is a new alias (name ${v.name})`;
+    const name = k.slice(k.lastIndexOf('node_modules/') + 'node_modules/'.length);
     const want = `/${name}/-/${name.split('/').pop()}-${v.version}.tgz`;
     const url = (() => { try { return new URL(v.resolved); } catch { return null; } })();
     if (!url || url.protocol !== 'https:' || !['registry.npmjs.org', 'registry.yarnpkg.com'].includes(url.host) || url.pathname !== want || url.search || !v.integrity) return `${k} is new and isn't ${name}@${v.version} from the npm registry with an integrity hash (${v.resolved ?? 'no resolved'})`;
@@ -229,6 +250,8 @@ function worktreeVerify(root, checks, depsAtStart, { locks, pmConfigAtStart }) {
         const why = lock === 'package-lock.json' && !existsSync(join(dir, 'npm-shrinkwrap.json')) ? npmLockProblem(was, now ?? '') : `${lock} changed since the run started, and jig run checks only a package-lock.json entry by entry`;
         if (why) return { error: `node_modules changed since the run started and can't be reinstalled: ${why}`, deps: true };
       }
+      const pj = packageJsonProblem(locks.get('package.json') ?? null, existsSync(join(dir, 'package.json')) ? readFileSync(join(dir, 'package.json'), 'utf8') : null);
+      if (pj) return { error: `node_modules changed since the run started and can't be reinstalled: ${pj}`, deps: true };
       const cfg = git(dir, ['ls-tree', '-r', 'HEAD', '--', ...PM_CONFIG]);
       if (cfg !== pmConfigAtStart) return { error: 'node_modules changed since the run started and can\'t be reinstalled: package-manager config in HEAD differs from the start', deps: true };
       const r = spawnSync(inst[1], { cwd: dir, shell: true, encoding: 'utf8', timeout: 600_000, env: { ...process.env, YARN_ENABLE_SCRIPTS: '0' } });
@@ -452,7 +475,7 @@ export async function runPlan(root, planPath, opts = {}) {
     // Baselines before any check code runs: the first verify runs it too.
     let trust = trustedState(root);
     const depsAtStart = depsState(root);
-    const locksAtStart = { locks: new Map(INSTALL.map(([lock]) => [lock, git(root, ['show', `HEAD:${lock}`])])), pmConfigAtStart: git(root, ['ls-tree', '-r', 'HEAD', '--', ...PM_CONFIG]) };
+    const locksAtStart = { locks: new Map([...INSTALL.map(([lock]) => lock), 'package.json'].map((f) => [f, git(root, ['show', `HEAD:${f}`])])), pmConfigAtStart: git(root, ['ls-tree', '-r', 'HEAD', '--', ...PM_CONFIG]) };
     let state = driverVerify(root, planPath, wanted, null, checks, depsAtStart, locksAtStart);
     let prevFails = null;
     const stop = (s, why) => { report.stop = s; report.why = why; };

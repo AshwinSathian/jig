@@ -14,7 +14,7 @@ import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { spawnSync, execFileSync } from 'node:child_process';
 import { CLI, planRepo, hook, base } from './helpers.mjs';
-import { sandboxProblem, npmLockProblem } from '../cli/lib/run.mjs';
+import { sandboxProblem, npmLockProblem, packageJsonProblem } from '../cli/lib/run.mjs';
 import { workTree } from '../cli/lib/verify.mjs';
 
 const FAKE = join(import.meta.dirname, 'fixtures/fake-claude.mjs');
@@ -253,12 +253,26 @@ test('an npm lockfile is reinstalled only when it keeps every package and adds r
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/vitest': { ...reg } })), /isn't vitest@1\.0\.0/, 'a key pointing at another package');
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { ...reg, resolved: 'https://registry.npmjs.org/b/-/b-2.0.0.tgz' } })), /isn't b@1\.0\.0/, 'another version');
   assert.equal(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/@s/c': { version: '2.1.0', resolved: 'https://registry.npmjs.org/@s/c/-/c-2.1.0.tgz', integrity: 'sha512-c' } })), null, 'a scoped package');
-  assert.equal(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/al': { name: 'b', version: '1.0.0', resolved: 'https://registry.npmjs.org/b/-/b-1.0.0.tgz', integrity: 'sha512-b' } })), null, 'an alias names its real package');
+  assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/vitest': { name: 'b', version: '1.0.0', resolved: 'https://registry.npmjs.org/b/-/b-1.0.0.tgz', integrity: 'sha512-b' } })), /new alias/, 'a name field would let any key install any package');
+  for (const k of ['node_modules/../x', '../node_modules/b', 'node_modules/b/../../x', 'packages/b', 'node_modules/./b', 'node_modules/b\\x', 'node_modules/%2e%2e']) {
+    assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, [k]: { ...reg } })) ?? '', /isn't a node_modules path/, k);
+  }
+  assert.equal(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/a/node_modules/@s/c': { version: '2.1.0', resolved: 'https://registry.npmjs.org/@s/c/-/c-2.1.0.tgz', integrity: 'sha512-c' } })), null, 'a nested scoped package');
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/a/node_modules/x': { version: '1.0.0', inBundle: true } })), /bundled/);
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { ...reg, integrity: undefined } })), /integrity/);
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { resolved: 'runner', link: true } })), /linked/);
   assert.match(npmLockProblem(start, lock({ 'node_modules/a': reg, 'node_modules/b': { version: '1.0.0', resolved: 'file:../runner' } })), /npm registry/);
   assert.match(npmLockProblem(start, '{'), /doesn't parse/);
+});
+
+test('package.json may only gain dependencies before a reinstall', () => {
+  const start = JSON.stringify({ name: 'x', scripts: { test: 'node t' }, dependencies: { a: '1.0.0' } });
+  assert.equal(packageJsonProblem(start, start), null);
+  assert.equal(packageJsonProblem(start, JSON.stringify({ name: 'x', scripts: { test: 'node t' }, dependencies: { a: '1.0.0', b: '^2' }, devDependencies: { c: '1' } })), null);
+  assert.match(packageJsonProblem(start, JSON.stringify({ name: 'x', scripts: { test: 'node t' }, dependencies: { a: '9.9.9' } })), /dependencies\.a changed/);
+  assert.match(packageJsonProblem(start, JSON.stringify({ name: 'x', scripts: { test: 'node t' }, dependencies: { a: '1.0.0' }, overrides: { a: 'file:../a' } })), /outside its dependency lists/);
+  assert.match(packageJsonProblem(start, JSON.stringify({ name: 'x', scripts: { test: 'node t' }, dependencies: { a: '1.0.0' }, packageManager: 'npm@1.0.0' })), /outside its dependency lists/);
+  assert.match(packageJsonProblem(start, '{'), /doesn't parse/);
 });
 
 test('a doctored lockfile or new package-manager config stops the run instead of being installed', () => {
@@ -280,6 +294,10 @@ test('a doctored lockfile or new package-manager config stops the run instead of
   r = run(setup().dir, [{ ...S1, sh: viaIndex }, S2]);
   assert.equal(r.report.stop, 'deps-changed', r.out);
   assert.match(r.report.why, /package-manager config in HEAD/);
+  // package.json pointing a dependency elsewhere through overrides.
+  r = run(setup().dir, [{ ...S1, files: { 's1.txt': '1', 'package.json': '{"name":"x","version":"1.0.0","overrides":{"vitest":"file:./fake"}}\n' }, sh: 'touch node_modules/.x' }, S2]);
+  assert.equal(r.report.stop, 'deps-changed', r.out);
+  assert.match(r.report.why, /package\.json changed outside its dependency lists/);
   // A second lockfile the check would never read.
   r = run(setup().dir, [{ ...S1, files: { 's1.txt': '1', 'npm-shrinkwrap.json': '{"lockfileVersion":3,"packages":{"":{}}}' }, sh: 'touch node_modules/.x' }, S2]);
   assert.equal(r.report.stop, 'deps-changed', r.out);
